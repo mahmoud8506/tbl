@@ -228,8 +228,12 @@ class _StudentHomePageState extends State<StudentHomePage> {
         backgroundColor: Colors.white,
         elevation: 0,
         title: Text('${widget.student.name} · ${_team?.name ?? 'no team'}', style: const TextStyle(color: T.ink, fontSize: 15, fontWeight: FontWeight.w600)),
-        actions: [Padding(padding: const EdgeInsets.only(right: 14), child: Center(child: Pill(step?.title ?? 'Waiting', color: T.indigo, bg: T.indigoSoft))],
-        ),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 14),
+            child: Center(child: Pill(step?.title ?? 'Waiting', color: T.indigo, bg: T.indigoSoft)),
+          ),
+        ],
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(18),
@@ -370,8 +374,8 @@ class _AnswerCardState extends State<AnswerCard> {
                   } else {
                     selected.remove(o.label);
                   }
-                  _value = selected.toList()..sort();
-                  _value = selected.join(',');
+                  final ordered = selected.toList()..sort();
+                  _value = ordered.join(',');
                 }),
                 dense: true,
                 title: Text('${o.label}. ${o.text}', style: const TextStyle(fontSize: 13)),
