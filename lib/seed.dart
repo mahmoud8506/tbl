@@ -79,6 +79,24 @@ Future<void> seedDatabase(Backend b) async {
     await b.insert('enrollments', {'course_id': courseId, 'student_id': id});
   }
 
+  final lectures = <List<String>>[
+    ['Saturday', '09:00', '10:30', 'Cardiac output & blood pressure', 'Lecture hall 3', 'Mansoura University · Faculty of Medicine'],
+    ['Sunday', '11:00', '12:30', 'Respiratory physiology', 'Lecture hall 1', 'Mansoura University · Faculty of Medicine'],
+    ['Tuesday', '09:00', '10:30', 'Cardiovascular pharmacology', 'Lecture hall 3', 'Mansoura University · Faculty of Medicine'],
+    ['Thursday', '13:00', '14:30', 'TBL session — readiness and application', 'Small group room B', 'Mansoura University · Faculty of Medicine'],
+  ];
+  for (final l in lectures) {
+    await b.insert('schedule_items', {
+      'course_id': courseId,
+      'day': l[0],
+      'start_time': l[1],
+      'end_time': l[2],
+      'topic': l[3],
+      'place': l[4],
+      'university': l[5],
+    });
+  }
+
   final today = DateTime.now().toIso8601String().substring(0, 10);
   final sessionId = await b.insert('sessions', {
     'course_id': courseId,

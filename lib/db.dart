@@ -258,6 +258,16 @@ class Db {
       created_at TEXT NOT NULL,
       UNIQUE(session_id, rater_id, ratee_id)
     )''',
+    '''CREATE TABLE IF NOT EXISTS schedule_items(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      course_id INTEGER REFERENCES courses(id) ON DELETE CASCADE,
+      day TEXT NOT NULL,
+      start_time TEXT NOT NULL,
+      end_time TEXT,
+      topic TEXT NOT NULL,
+      place TEXT,
+      university TEXT
+    )''',
     '''CREATE TABLE IF NOT EXISTS app_meta(
       key TEXT PRIMARY KEY,
       value TEXT
@@ -378,6 +388,11 @@ class Db {
 
   static Future<void> checkOut(int sessionId, int studentId) async {
     await exec('DELETE FROM attendance WHERE session_id = ? AND student_id = ?', [sessionId, studentId]);
+  }
+
+  static Future<List<Map<String, Object?>>> schedule(int? courseId) async {
+    if (courseId == null) return q('SELECT * FROM schedule_items ORDER BY id');
+    return q('SELECT * FROM schedule_items WHERE course_id = ? ORDER BY id', [courseId]);
   }
 
   static Future<int> count(String sql, [List<Object?>? args]) async {

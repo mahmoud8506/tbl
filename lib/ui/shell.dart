@@ -7,6 +7,7 @@ import 'courses_page.dart';
 import 'dashboard.dart';
 import 'questions_page.dart';
 import 'results_page.dart';
+import 'schedule_page.dart';
 import 'session_page.dart';
 import 'settings_page.dart';
 import 'students_page.dart';
@@ -31,6 +32,7 @@ class _AppShellState extends State<AppShell> {
     ['Students & attendance', Icons.groups_2_outlined],
     ['Teams', Icons.diversity_3_outlined],
     ['Sessions', Icons.play_circle_outline],
+    ['Schedule', Icons.calendar_month_outlined],
     ['Question bank', Icons.quiz_outlined],
     ['Results', Icons.insights_outlined],
     ['Settings', Icons.settings_outlined],
@@ -65,8 +67,10 @@ class _AppShellState extends State<AppShell> {
       case 4:
         return SessionsPage(course: c);
       case 5:
-        return QuestionBankPage(course: c);
+        return SchedulePage(course: c);
       case 6:
+        return QuestionBankPage(course: c);
+      case 7:
         return ResultsPage(course: c);
       default:
         return const SettingsPage();
