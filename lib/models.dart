@@ -128,20 +128,29 @@ class Team {
 class Question {
   final int id;
   final int? moduleId;
-  final String type; // mcq | tf | essay
+  final int? parentId;
+  final String type; // mcq | tf | essay | case
   final String stem;
   final String explanation;
   final String difficulty;
   final double points;
-  Question(this.id, this.moduleId, this.type, this.stem, this.explanation, this.difficulty, this.points);
+  final String image;
+  final String answer;
+  final double tolerance;
+  Question(this.id, this.moduleId, this.parentId, this.type, this.stem, this.explanation, this.difficulty, this.points,
+      {this.image = '', this.answer = '', this.tolerance = 0});
   factory Question.from(Map<String, Object?> m) => Question(
         m['id'] as int,
         m['module_id'] as int?,
+        m['parent_id'] as int?,
         (m['type'] ?? 'mcq') as String,
         (m['stem'] ?? '') as String,
         (m['explanation'] ?? '') as String,
         (m['difficulty'] ?? 'medium') as String,
         ((m['points'] as num?) ?? 1).toDouble(),
+        image: (m['image'] ?? '') as String,
+        answer: (m['answer'] ?? '') as String,
+        tolerance: ((m['tolerance'] as num?) ?? 0).toDouble(),
       );
 }
 
@@ -150,13 +159,15 @@ class Option {
   final int questionId;
   final String label;
   final String text;
+  final String pair;
   final bool correct;
-  Option(this.id, this.questionId, this.label, this.text, this.correct);
+  Option(this.id, this.questionId, this.label, this.text, this.correct, {this.pair = ''});
   factory Option.from(Map<String, Object?> m) => Option(
         m['id'] as int,
         (m['question_id'] as int?) ?? 0,
         (m['label'] ?? '') as String,
         (m['text'] ?? '') as String,
         ((m['is_correct'] as int?) ?? 0) == 1,
+        pair: (m['pair'] ?? '') as String,
       );
 }

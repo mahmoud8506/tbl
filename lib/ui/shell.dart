@@ -6,7 +6,10 @@ import '../theme.dart';
 import 'courses_page.dart';
 import 'dashboard.dart';
 import 'placeholder.dart';
+import 'questions_page.dart';
+import 'session_page.dart';
 import 'students_page.dart';
+import 'teams_page.dart';
 
 /// The teacher console: dark sidebar, white cards on a light canvas.
 class AppShell extends StatefulWidget {
@@ -57,11 +60,11 @@ class _AppShellState extends State<AppShell> {
       case 2:
         return StudentsPage(course: c);
       case 3:
-        return const PlaceholderPage(title: 'Teams', text: 'Random teams from the students who checked in, males together and females together, with manual moves.', icon: Icons.diversity_3_outlined);
+        return TeamsPage(course: c);
       case 4:
-        return const PlaceholderPage(title: 'Sessions', text: 'Run the session step by step with a timer for every step.', icon: Icons.play_circle_outline);
+        return SessionsPage(course: c);
       case 5:
-        return const PlaceholderPage(title: 'Question bank', text: 'MCQ, true/false and essay questions, with Excel import in the MedQ layout.', icon: Icons.quiz_outlined);
+        return QuestionBankPage(course: c);
       case 6:
         return const PlaceholderPage(title: 'Results', text: 'iRAT against tRAT, team averages, peer ratings and the session Excel report.', icon: Icons.insights_outlined);
       default:
