@@ -452,7 +452,9 @@ class _SessionRunPageState extends State<SessionRunPage> {
                   final wide = cons.maxWidth > 820;
                   final timer = AppCard(
                     title: step?.title ?? 'No steps',
-                    subtitle: step == null ? '' : 'Step ${(_session?.currentStep ?? 0) + 1} of ${_steps.length} · ${step.durationMin} minutes',
+                    subtitle: step == null
+                        ? ''
+                        : 'Step ${(_session?.currentStep ?? 0) + 1} of ${_steps.length} · ${step.durationMin} ${step.durationMin == 1 ? 'minute' : 'minutes'}',
                     child: Column(
                       children: [
                         ValueListenableBuilder<int>(
