@@ -573,9 +573,9 @@ class Db {
         'duration_min': steps[i][2],
       });
     }
-    final questions = await questions(courseId: courseId);
-    for (var i = 0; i < questions.length; i++) {
-      await insert('session_questions', {'session_id': id, 'question_id': questions[i].id, 'position': i, 'phase': 'irat'});
+    final attached = await questions(courseId: courseId);
+    for (var i = 0; i < attached.length; i++) {
+      await insert('session_questions', {'session_id': id, 'question_id': attached[i].id, 'position': i, 'phase': 'irat'});
     }
     return id;
   }

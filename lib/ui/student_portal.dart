@@ -316,6 +316,30 @@ class _StudentHomePageState extends State<StudentHomePage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                // Every student sees which team they are in, on every step.
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: AppCard(
+                    title: _team == null ? 'Your team' : 'Your team · ${_team!.name}',
+                    subtitle: _teammates.isEmpty
+                        ? 'Your teacher has not put you in a team yet'
+                        : '${_teammates.length + 1} members: you and ${_teammates.map((e) => e.name).join(', ')}',
+                    child: _team == null
+                        ? const EmptyState(
+                            icon: Icons.groups_2_outlined,
+                            title: 'No team yet',
+                            text: 'Teams are drawn before the readiness test; ask your teacher if you are not in one.',
+                          )
+                        : Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              Pill('You · ${widget.student.name}', color: T.indigo, bg: T.indigoSoft, icon: Icons.person_outline),
+                              for (final mate in _teammates) Pill(mate.name, color: T.inkSoft, bg: const Color(0xFFF1F2F6)),
+                            ],
+                          ),
+                  ),
+                ),
                 if (step == null)
                   const AppCard(child: EmptyState(icon: Icons.hourglass_empty, title: 'The session has not started', text: 'Your teacher will open the first step.')),
                 if (step != null && !quiz && step.kind != 'peer')
