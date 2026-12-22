@@ -108,6 +108,14 @@ class Db {
       if (!has) {
         await b.execute('ALTER TABLE sessions ADD COLUMN module_id INTEGER REFERENCES modules(id) ON DELETE SET NULL');
       }
+      final peerCols = await b.rawQuery('PRAGMA table_info(peer_ratings)');
+      if (!peerCols.any((c) => c['name'] == 'criteria')) {
+        await b.execute('ALTER TABLE peer_ratings ADD COLUMN criteria TEXT');
+      }
+      final sessionCols = await b.rawQuery('PRAGMA table_info(sessions)');
+      if (!sessionCols.any((c) => c['name'] == 'peer_approved')) {
+        await b.execute('ALTER TABLE sessions ADD COLUMN peer_approved TEXT');
+      }
       final stepCols = await b.rawQuery('PRAGMA table_info(session_steps)');
       if (!stepCols.any((c) => c['name'] == 'gate_password')) {
         await b.execute('ALTER TABLE session_steps ADD COLUMN gate_password TEXT');
@@ -264,6 +272,7 @@ class Db {
       status TEXT NOT NULL DEFAULT 'planned',
       attendance_code TEXT,
       current_step INTEGER NOT NULL DEFAULT 0,
+      peer_approved TEXT,
       created_at TEXT NOT NULL
     )''',
     '''CREATE TABLE IF NOT EXISTS session_steps(
@@ -364,6 +373,7 @@ class Db {
       ratee_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
       score INTEGER NOT NULL,
       comment TEXT,
+      criteria TEXT,
       created_at TEXT NOT NULL,
       UNIQUE(session_id, rater_id, ratee_id)
     )''',

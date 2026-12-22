@@ -168,6 +168,8 @@ class _StudentHomePageState extends State<StudentHomePage> {
   String? _err;
   /// Steps this student has already unlocked with the teacher's key.
   Set<int> _openSteps = {};
+  /// What this student has already given each teammate, criterion by criterion.
+  final Map<int, Map<String, int>> _peerScores = {};
   final _gateKey = TextEditingController();
   String? _gateError;
 
@@ -220,6 +222,20 @@ class _StudentHomePageState extends State<StudentHomePage> {
           );
         }
       }
+      final peerScores = <int, Map<String, int>>{};
+      for (final r in await Db.q('SELECT ratee_id, criteria FROM peer_ratings WHERE session_id = ? AND rater_id = ?',
+          [widget.sessionId, widget.student.id])) {
+        final raw = (r['criteria'] as String?) ?? '';
+        final map = <String, int>{};
+        for (final part in raw.split(',')) {
+          final kv = part.split('=');
+          if (kv.length == 2) {
+            final v = int.tryParse(kv[1]);
+            if (v != null) map[kv[0]] = v;
+          }
+        }
+        if (map.isNotEmpty) peerScores[r['ratee_id'] as int] = map;
+      }
       final openSteps = <int>{};
       for (final r in await Db.q("SELECT key FROM app_meta WHERE key LIKE ?", ['gate_ok_${widget.student.id}_%'])) {
         final k = (r['key'] as String?) ?? '';
@@ -229,6 +245,9 @@ class _StudentHomePageState extends State<StudentHomePage> {
       if (!mounted) return;
       setState(() {
         _openSteps = openSteps;
+        _peerScores
+          ..clear()
+          ..addAll(peerScores);
         _session = session;
         _steps = steps;
         _questions = all;
@@ -316,12 +335,24 @@ class _StudentHomePageState extends State<StudentHomePage> {
     });
   }
 
-  Future<void> _rate(Student teammate, int score) async {
+  /// One rating per criterion; the score the reports use is their average.
+  Future<void> _rate(Student teammate, Map<String, int> scores) async {
+    final values = scores.values.toList();
+    final avg = values.isEmpty ? 0.0 : values.reduce((a, b) => a + b) / values.length;
     await Db.exec(
-      'INSERT OR REPLACE INTO peer_ratings(session_id, rater_id, ratee_id, score, comment, created_at) VALUES(?,?,?,?,?,?)',
-      [widget.sessionId, widget.student.id, teammate.id, score, '', DateTime.now().toIso8601String()],
+      'INSERT OR REPLACE INTO peer_ratings(session_id, rater_id, ratee_id, score, comment, criteria, created_at) VALUES(?,?,?,?,?,?,?)',
+      [
+        widget.sessionId,
+        widget.student.id,
+        teammate.id,
+        double.parse(avg.toStringAsFixed(2)),
+        '',
+        scores.entries.map((e) => '${e.key}=${e.value}').join(','),
+        DateTime.now().toIso8601String(),
+      ],
     );
     if (!mounted) return;
+    setState(() => _peerScores[teammate.id] = scores);
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Rated ${teammate.name}')));
   }
 
@@ -495,26 +526,57 @@ class _StudentHomePageState extends State<StudentHomePage> {
                 if (step != null && step.kind == 'peer')
                   AppCard(
                     title: 'Rate your team',
-                    subtitle: 'How well did each teammate contribute?',
+                    subtitle: 'One to five on each point. Your teacher sees the average, not who wrote what.',
                     child: Column(
                       children: [
                         for (final mate in _teammates)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 12),
-                            child: Row(
-                              children: [
-                                Avatar(mate.initials, size: 30),
-                                const SizedBox(width: 10),
-                                Expanded(child: Text(mate.name, style: const TextStyle(fontSize: 12.8, color: T.inkSoft))),
-                                for (var i = 1; i <= 5; i++)
-                                  IconButton(
-                                    onPressed: () => _rate(mate, i),
-                                    icon: const Icon(Icons.star_border, size: 18, color: T.amber),
-                                    tooltip: '$i',
-                                  ),
-                              ],
-                            ),
-                          ),
+                          Builder(builder: (context) {
+                            final given = _peerScores[mate.id] ?? const <String, int>{};
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 14),
+                              child: Container(
+                                padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+                                decoration: BoxDecoration(color: const Color(0xFFF9FAFD), borderRadius: BorderRadius.circular(10), border: Border.all(color: T.borderSoft)),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Avatar(mate.initials, size: 28),
+                                        const SizedBox(width: 10),
+                                        Expanded(child: Text(mate.name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: T.ink))),
+                                        if (given.length == peerCriteria.length)
+                                          const Pill('rated', color: T.green, bg: T.greenSoft, small: true),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 8),
+                                    for (final c in peerCriteria)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 4),
+                                        child: Row(
+                                          children: [
+                                            SizedBox(width: 104, child: Text(c, style: const TextStyle(fontSize: 11.5, color: T.muted))),
+                                            for (var i = 1; i <= 5; i++)
+                                              InkWell(
+                                                borderRadius: BorderRadius.circular(4),
+                                                onTap: () => _rate(mate, {...given, c: i}),
+                                                child: Padding(
+                                                  padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
+                                                  child: Icon(
+                                                    (given[c] ?? 0) >= i ? Icons.star : Icons.star_border,
+                                                    size: 17,
+                                                    color: (given[c] ?? 0) >= i ? T.amber : T.faint,
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          }),
                         if (_teammates.isEmpty) const Text('You are not in a team yet.', style: TextStyle(fontSize: 12.5, color: T.muted)),
                       ],
                     ),
@@ -905,3 +967,7 @@ class OptionRow extends StatelessWidget {
     );
   }
 }
+
+
+/// The four points every peer rating is given on.
+const peerCriteria = ['Contribution', 'Preparation', 'Communication', 'Reliability'];

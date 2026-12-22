@@ -31,6 +31,7 @@ class _ResultsPageState extends State<ResultsPage> {
   Map<int, double> _questionTrat = {};
   Map<int, ItemStat> _items = {};
   List<Map<String, Object?>> _reports = const [];
+  bool _peerApproved = false;
   bool _loading = true;
   String? _err;
 
@@ -84,11 +85,14 @@ class _ResultsPageState extends State<ResultsPage> {
         [session.id, 'trat'],
       );
       final items = await itemAnalysis(session.id, questions, students);
+      final approvedRow = await Db.q('SELECT peer_approved FROM sessions WHERE id = ?', [session.id]);
+      final peerApproved = approvedRow.isNotEmpty && ((approvedRow.first['peer_approved'] as String?) ?? '').isNotEmpty;
       final reports = await Db.q('SELECT kind, name, created_at FROM session_reports WHERE session_id = ? ORDER BY created_at DESC, id DESC', [session.id]);
       if (!mounted) return;
       setState(() {
         _items = items;
         _reports = reports;
+        _peerApproved = peerApproved;
         _sessions = sessions;
         _session = session;
         _questions = questions;
@@ -385,6 +389,36 @@ class _ResultsPageState extends State<ResultsPage> {
           return Column(children: rows);
         }),
         const SizedBox(height: 16),
+        if (!_peerApproved)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 14),
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+              decoration: BoxDecoration(color: T.amberSoft, borderRadius: BorderRadius.circular(12)),
+              child: Row(
+                children: [
+                  const Icon(Icons.lock_outline, size: 18, color: T.amber),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Text(
+                      'Peer ratings are hidden until you approve them. Students have rated each other on four points; approving shows the averages.',
+                      style: TextStyle(fontSize: 12, color: T.inkSoft),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    style: FilledButton.styleFrom(backgroundColor: T.amber, foregroundColor: Colors.white),
+                    onPressed: () async {
+                      await Db.exec('UPDATE sessions SET peer_approved = ? WHERE id = ?',
+                          [DateTime.now().toIso8601String(), _session!.id]);
+                      await _load();
+                    },
+                    child: const Text('Approve and show'),
+                  ),
+                ],
+              ),
+            ),
+          ),
         AppCard(
           title: 'iRAT against tRAT',
           subtitle: 'Individual score next to the team score for the same questions',
@@ -413,7 +447,9 @@ class _ResultsPageState extends State<ResultsPage> {
                       SizedBox(
                         width: 66,
                         child: Text(
-                          (_peer[st.id] ?? 0) == 0 ? '—' : '${(_peer[st.id] ?? 0).toStringAsFixed(1)} / 5',
+                          !_peerApproved || (_peer[st.id] ?? 0) == 0
+                              ? '—'
+                              : '${(_peer[st.id] ?? 0).toStringAsFixed(1)} / 5',
                           style: const TextStyle(fontSize: 11.5, color: T.muted),
                         ),
                       ),
