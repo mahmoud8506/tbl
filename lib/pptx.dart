@@ -245,15 +245,26 @@ String _answerKeySlide(List<DeckQuestion> questions, String header) {
   return _slide(b.toString());
 }
 
-/// One table of the end-of-session report.
+/// One table of the end-of-session report. `rows` are cells, already as text;
+/// `right` marks the columns that hold numbers so they line up on the right.
 class DeckTable {
   final String title;
   final String note;
-  final List<String> rows; // already formatted, first row is the header
-  const DeckTable({required this.title, this.note = '', required this.rows});
+  final List<String> head;
+  final List<List<String>> rows;
+  final List<bool> right;
+  final List<int>? weights; // relative column widths, defaults to even
+  const DeckTable({
+    required this.title,
+    this.note = '',
+    required this.head,
+    required this.rows,
+    this.right = const [],
+    this.weights,
+  });
 }
 
-/// The end-of-session report: a cover and one clean slide per table.
+/// The end-of-session report: a cover and one clean table per slide.
 Uint8List buildReportDeck({
   required String title,
   required String subtitle,
@@ -278,10 +289,40 @@ String _tableSlide(DeckTable table, String header) {
   const top = 1737360;
   const height = 4389120;
   b.write(_rect(id++, 548640, top, 11094720, height, 'FFFFFF', radius: '3000'));
-  final body = table.rows;
-  final size = body.length > 18 ? 900 : (body.length > 12 ? 1100 : 1300);
-  b.write(_shapeText(id++, 'Rows', 731520, top + 137160, 10789920, height - 274320, body,
-      size: size, color: '111827', font: 'Consolas'));
+
+  // Column geometry: an even split unless the table asks for weights.
+  final weights = table.weights ?? List<int>.filled(table.head.length, 1);
+  final totalWeight = weights.fold<int>(0, (a, b) => a + b);
+  const x0 = 731520;
+  const usable = 10728960;
+  final xs = <int>[];
+  var acc = 0;
+  for (final w in weights) {
+    xs.add(x0 + (usable * acc ~/ totalWeight));
+    acc += w;
+  }
+  xs.add(x0 + usable);
+
+  final rows = table.rows;
+  final size = rows.length > 14 ? 1000 : (rows.length > 9 ? 1150 : 1300);
+  const headerY = top + 137160;
+  b.write(_shapeText(id++, 'HeadRow', x0, headerY, usable, 300000,
+      table.head, size: 1050, bold: true, color: '6B7280'));
+  b.write(_rect(id++, 731520, headerY + 320000, usable, 9525, 'E5E7EB'));
+
+  final rowTop = headerY + 360000;
+  final avail = height - (rowTop - top) - 137160;
+  final rowH = rows.isEmpty ? 0 : (avail ~/ rows.length).clamp(200000, 420000);
+  for (var i = 0; i < rows.length; i++) {
+    final y = rowTop + i * rowH;
+    if (i.isOdd) b.write(_rect(id++, x0, y, usable, rowH, 'F8F9FC'));
+    final cells = rows[i];
+    for (var c = 0; c < cells.length && c < table.head.length; c++) {
+      final align = (c < table.right.length && table.right[c]) ? 'r' : 'l';
+      b.write(_shapeText(id++, 'C${i}_$c', xs[c] + 45720, y + (rowH - 220000) ~/ 2, xs[c + 1] - xs[c] - 91440, 220000,
+          [cells[c]], size: size, color: '111827', align: align));
+    }
+  }
   return _slide(b.toString());
 }
 

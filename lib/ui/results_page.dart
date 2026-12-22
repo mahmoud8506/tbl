@@ -151,58 +151,90 @@ class _ResultsPageState extends State<ResultsPage> {
   Future<void> _exportDeck() async {
     final s = _session;
     if (s == null) return;
-    String pad(String v, int n) => v.length >= n ? '${v.substring(0, n - 1)}…' : v.padRight(n);
 
     // teams, best first
     final ranked = [..._teams]..sort((a, b) => (_trat[b.id] ?? 0).compareTo(_trat[a.id] ?? 0));
-    final teamRows = <String>['#   Team                Members   tRAT'];
-    for (var i = 0; i < ranked.length; i++) {
-      final t = ranked[i];
-      final members = _teamOf.values.where((e) => e == t.id).length;
-      teamRows.add('${pad('${i + 1}.', 4)}${pad(t.name, 20)}${pad('$members', 10)}${(_trat[t.id] ?? 0).toStringAsFixed(2)}');
-    }
+    final teamRows = <List<String>>[
+      for (var i = 0; i < ranked.length; i++)
+        [
+          '${i + 1}',
+          ranked[i].name,
+          '${_teamOf.values.where((e) => e == ranked[i].id).length}',
+          (_trat[ranked[i].id] ?? 0).toStringAsFixed(2),
+        ],
+    ];
 
     // questions that every team got wrong (or nobody answered correctly)
-    final missed = <String>['Q    Question                                                    Teams correct'];
+    final missed = <List<String>>[];
     for (var i = 0; i < _questions.length; i++) {
       final q = _questions[i];
       final pct = (_questionTrat[q.id] ?? 0) * 100;
       if (pct <= 0.01) {
-        missed.add('${pad('${i + 1}', 5)}${pad(q.stem.replaceAll('\n', ' '), 60)}${pct.toStringAsFixed(0)}%');
+        missed.add(['${i + 1}', q.stem.replaceAll('\n', ' '), '${pct.toStringAsFixed(0)}%']);
       }
     }
 
     // per-student marks
-    final studentRows = <String>['Student                        ID             iRAT   tRAT   Peer'];
-    for (final st in _students) {
-      studentRows.add('${pad(st.name, 31)}${pad(st.number, 15)}'
-          '${pad((_irat[st.id] ?? 0).toStringAsFixed(2), 7)}'
-          '${pad((_trat[_teamOf[st.id]] ?? 0).toStringAsFixed(2), 7)}'
-          '${(_peer[st.id] ?? 0).toStringAsFixed(2)}');
-    }
+    final studentRows = <List<String>>[
+      for (final st in _students)
+        [
+          st.name,
+          st.number,
+          (_irat[st.id] ?? 0).toStringAsFixed(2),
+          (_trat[_teamOf[st.id]] ?? 0).toStringAsFixed(2),
+          (_peer[st.id] ?? 0).toStringAsFixed(2),
+        ],
+    ];
 
     // peer results, lowest first so the ones to talk to are on top
     final peerList = [..._students]..sort((a, b) => (_peer[a.id] ?? 0).compareTo(_peer[b.id] ?? 0));
-    final peerRows = <String>['Student                        Team                Peer average'];
-    for (final st in peerList) {
-      final team = _teams.where((t) => t.id == _teamOf[st.id]).map((t) => t.name).firstOrNull ?? '';
-      final avg = _peer[st.id] ?? 0;
-      peerRows.add('${pad(st.name, 31)}${pad(team, 20)}${avg.toStringAsFixed(2)}${avg > 0 && avg < 3 ? '   <- low' : ''}');
-    }
+    final peerRows = <List<String>>[
+      for (final st in peerList)
+        [
+          st.name,
+          _teams.where((t) => t.id == _teamOf[st.id]).map((t) => t.name).firstOrNull ?? '',
+          (_peer[st.id] ?? 0).toStringAsFixed(2),
+          (_peer[st.id] ?? 0) > 0 && (_peer[st.id] ?? 0) < 3 ? 'review' : '',
+        ],
+    ];
 
     final bytes = buildReportDeck(
       title: 'Session report',
       subtitle: '${widget.course?.code ?? ''} · ${s.title}'.trim(),
       date: s.date,
       tables: [
-        DeckTable(title: 'Team ranking', note: 'By tRAT score', rows: teamRows),
+        DeckTable(
+          title: 'Team ranking',
+          note: 'By tRAT score',
+          head: const ['#', 'Team', 'Members', 'tRAT'],
+          right: const [true, false, true, true],
+          weights: const [1, 5, 2, 2],
+          rows: teamRows,
+        ),
         DeckTable(
           title: 'Questions every team missed',
           note: missed.length > 1 ? 'These are the ones to discuss in the clarification step' : 'No question was missed by every team',
+          head: const ['Q', 'Question', 'Teams correct'],
+          right: const [true, false, true],
+          weights: const [1, 9, 2],
           rows: missed,
         ),
-        DeckTable(title: 'Per-student marks', note: 'iRAT is individual, tRAT is the team score, Peer is the average rating', rows: studentRows),
-        DeckTable(title: 'Peer evaluation', note: 'Lowest first; anyone under 3 is flagged', rows: peerRows),
+        DeckTable(
+          title: 'Per-student marks',
+          note: 'iRAT is individual, tRAT is the team score, Peer is the average rating',
+          head: const ['Student', 'ID', 'iRAT', 'tRAT', 'Peer'],
+          right: const [false, false, true, true, true],
+          weights: const [5, 3, 2, 2, 2],
+          rows: studentRows,
+        ),
+        DeckTable(
+          title: 'Peer evaluation',
+          note: 'Lowest first; anyone under 3 is flagged for review',
+          head: const ['Student', 'Team', 'Peer average', 'Flag'],
+          right: const [false, false, true, false],
+          weights: const [5, 3, 2, 2],
+          rows: peerRows,
+        ),
       ],
     );
     final where = await saveBytes('TBL-report-${s.date}.pptx', bytes,
