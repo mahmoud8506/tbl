@@ -1,16 +1,15 @@
 import 'package:flutter/material.dart';
 
-import 'db.dart';
 import 'theme.dart';
 import 'ui/role_gate.dart';
 import 'ui/shell.dart';
 import 'ui/student_portal.dart';
 
-Future<void> main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  try {
-    await Db.upgrade();
-  } catch (_) {}
+  // The database is opened by the first screen that needs it, so a slow first
+  // run shows the app (with a spinner and, if it fails, the reason) instead of
+  // a blank window.
   runApp(const TblApp());
 }
 
