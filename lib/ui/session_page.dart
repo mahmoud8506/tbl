@@ -206,6 +206,10 @@ class _SessionRunPageState extends State<SessionRunPage> {
   /// not rebuilt every second.
   final ValueNotifier<int> _tick = ValueNotifier<int>(0);
   bool _running = false;
+  /// Team name and members, and which teams have sent a tRAT answer.
+  Map<int, String> _teamNames = {};
+  Map<int, List<String>> _teamMembers = {};
+  Set<int> _teamsSubmitted = {};
   DateTime? _startedAt;
   int _elapsedBefore = 0;
   bool _closing = false;
@@ -246,8 +250,21 @@ class _SessionRunPageState extends State<SessionRunPage> {
       final trat = await Db.count('SELECT COUNT(*) FROM team_responses WHERE session_id = ? AND phase = ?', [widget.sessionId, 'trat']);
       final students = await Db.count('SELECT COUNT(*) FROM attendance WHERE session_id = ?', [widget.sessionId]);
       final teams = await Db.count('SELECT COUNT(*) FROM teams WHERE session_id = ?', [widget.sessionId]);
+      final teamNames = <int, String>{};
+      final teamMembers = <int, List<String>>{};
+      for (final t in await Db.teams(widget.sessionId)) {
+        teamNames[t.id] = t.name;
+        teamMembers[t.id] = (await Db.teamMembers(t.id)).map((s) => s.name).toList();
+      }
+      final submitted = <int>{
+        for (final r in await Db.q('SELECT DISTINCT team_id FROM team_responses WHERE session_id = ? AND phase = ?', [widget.sessionId, 'trat']))
+          r['team_id'] as int
+      };
       if (!mounted) return;
       setState(() {
+        _teamNames = teamNames;
+        _teamMembers = teamMembers;
+        _teamsSubmitted = submitted;
         _session = session;
         _steps = steps;
         _questions = questions;
@@ -466,6 +483,131 @@ class _SessionRunPageState extends State<SessionRunPage> {
     await _load();
   }
 
+  /// One line that tells the teacher what to do on the step that is open.
+  String get _nowLine {
+    final step = _current;
+    if (step == null) return 'This session has no steps yet.';
+    switch (step.kind) {
+      case 'irat':
+        return 'Students answer on their own. Watch the iRAT count, then move to the team test when most have finished.';
+      case 'trat':
+        return 'Each team answers together and submits one answer per question. The roster below shows who has submitted.';
+      case 'clarify':
+        return 'Go through the questions the teams missed; the report lists them in order.';
+      case 'application':
+        return 'Teams work the problem together, then report their choice.';
+      case 'peer':
+        return 'Every student rates their teammates. The results show under Peer review in the monitor.';
+      default:
+        return 'Wrap up: export the session report, then close the session.';
+    }
+  }
+
+  /// The whole session in one line, so the teacher can see where they are.
+  Widget _strip() {
+    final current = (_session?.currentStep ?? 0).clamp(0, _steps.isEmpty ? 0 : _steps.length - 1);
+    return AppCard(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.arrow_forward, size: 15, color: T.indigo),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(_nowLine,
+                    style: const TextStyle(fontSize: 12.5, height: 1.35, color: T.ink, fontWeight: FontWeight.w600)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              for (var i = 0; i < _steps.length; i++)
+                Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.only(right: i == _steps.length - 1 ? 0 : 6),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Container(
+                          height: 5,
+                          decoration: BoxDecoration(
+                            color: i < current ? T.green : (i == current ? T.indigo : const Color(0xFFE9EAF1)),
+                            borderRadius: BorderRadius.circular(3),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          _steps[i].title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            color: i == current ? T.indigo : T.faint,
+                            fontWeight: i == current ? FontWeight.w700 : FontWeight.w400,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Who has sent the team answer, by team and by student.
+  Widget _tratRoster() {
+    if (_teamNames.isEmpty) {
+      return AppCard(
+        title: 'tRAT roster',
+        subtitle: 'Submitted or not, per student',
+        child: const EmptyState(icon: Icons.groups_2_outlined, title: 'No teams yet', text: 'Form teams to see who has submitted.'),
+      );
+    }
+    final done = _teamsSubmitted.length;
+    return AppCard(
+      title: 'tRAT roster',
+      subtitle: '$done of ${_teamNames.length} teams submitted',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final id in _teamNames.keys)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(_teamsSubmitted.contains(id) ? Icons.check_circle : Icons.radio_button_unchecked,
+                      size: 16, color: _teamsSubmitted.contains(id) ? T.green : T.faint),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(_teamNames[id] ?? 'Team $id',
+                            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: T.ink)),
+                        Text((_teamMembers[id] ?? const []).join(', '),
+                            style: const TextStyle(fontSize: 11.5, color: T.muted)),
+                      ],
+                    ),
+                  ),
+                  Pill(_teamsSubmitted.contains(id) ? 'submitted' : 'waiting',
+                      color: _teamsSubmitted.contains(id) ? T.green : T.muted,
+                      bg: _teamsSubmitted.contains(id) ? T.greenSoft : const Color(0xFFF1F2F6),
+                      small: true),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   String _mmss(int seconds) => '${(seconds ~/ 60).toString().padLeft(2, '0')}:${(seconds % 60).toString().padLeft(2, '0')}';
 
   @override
@@ -515,6 +657,8 @@ class _SessionRunPageState extends State<SessionRunPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                _strip(),
+                const SizedBox(height: 14),
                 LayoutBuilder(builder: (context, cons) {
                   final wide = cons.maxWidth > 820;
                   final timer = AppCard(
@@ -566,6 +710,10 @@ class _SessionRunPageState extends State<SessionRunPage> {
                         ])
                       : Column(children: [timer, const SizedBox(height: 16), live]);
                 }),
+                if (_current?.kind == 'trat') ...[
+                  const SizedBox(height: 16),
+                  _tratRoster(),
+                ],
                 const SizedBox(height: 16),
                 AppCard(
                   title: 'Steps',
