@@ -125,37 +125,54 @@ class _SessionsPageState extends State<SessionsPage> {
                   margin: const EdgeInsets.only(bottom: 10),
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(color: const Color(0xFFF9FAFD), borderRadius: BorderRadius.circular(12), border: Border.all(color: T.borderSoft)),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 40,
-                        height: 40,
-                        decoration: BoxDecoration(color: T.indigoSoft, borderRadius: BorderRadius.circular(10)),
-                        child: const Icon(Icons.play_circle_outline, color: T.indigo, size: 20),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(s.title, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: T.ink)),
-                            Text(
-                              '${_modules.where((m) => m.id == s.moduleId).map((m) => m.title).firstOrNull ?? 'No module'} · ${s.date} · code ${s.code}',
-                              style: const TextStyle(fontSize: 11.5, color: T.muted),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
+                  child: LayoutBuilder(builder: (context, cons) {
+                    // Below ~520 px the state and the button go under the title,
+                    // otherwise the title is squeezed to one letter per line.
+                    final narrow = cons.maxWidth < 520;
+                    final head = Row(
+                      children: [
+                        Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(color: T.indigoSoft, borderRadius: BorderRadius.circular(10)),
+                          child: const Icon(Icons.play_circle_outline, color: T.indigo, size: 20),
                         ),
-                      ),
-                      Pill.sessionState(s.status),
-                      const SizedBox(width: 10),
-                      FilledButton(
-                        style: FilledButton.styleFrom(backgroundColor: T.indigoSoft, foregroundColor: T.indigo),
-                        onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => SessionStartPage(sessionId: s.id))).then((_) => _load()),
-                        child: const Text('Open'),
-                      ),
-                    ],
-                  ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(s.title, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: T.ink)),
+                              const SizedBox(height: 2),
+                              Text(
+                                '${_modules.where((m) => m.id == s.moduleId).map((m) => m.title).firstOrNull ?? 'No module'} · ${s.date} · code ${s.code}',
+                                style: const TextStyle(fontSize: 11.5, color: T.muted),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    );
+                    final open = FilledButton(
+                      style: FilledButton.styleFrom(backgroundColor: T.indigoSoft, foregroundColor: T.indigo),
+                      onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => SessionStartPage(sessionId: s.id))).then((_) => _load()),
+                      child: const Text('Open'),
+                    );
+                    if (!narrow) {
+                      return Row(
+                        children: [head, Pill.sessionState(s.status), const SizedBox(width: 10), open],
+                      );
+                    }
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        head,
+                        const SizedBox(height: 10),
+                        Row(children: [Pill.sessionState(s.status), const Spacer(), open]),
+                      ],
+                    );
+                  }),
                 ),
               if (_sessions.isEmpty) const EmptyState(icon: Icons.play_circle_outline, title: 'No sessions', text: 'Create a session to run the readiness tests.'),
             ],

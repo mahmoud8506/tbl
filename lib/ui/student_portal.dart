@@ -700,7 +700,7 @@ class _AnswerCardState extends State<AnswerCard> {
       padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
       headerPadding: const EdgeInsets.fromLTRB(18, 16, 18, 0),
       title: 'Question ${widget.index} of ${widget.total}',
-      subtitle: widget.teamMode ? 'Answer once for the team' : questionTypesLabel(q.type),
+      subtitle: widget.teamMode ? 'Answer once for the team' : _instruction(q.type),
       trailing: Pill(questionTypesLabel(q.type), color: T.indigo, bg: T.indigoSoft),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -752,6 +752,21 @@ class _AnswerCardState extends State<AnswerCard> {
     );
   }
 }
+
+/// The one line under the question number that tells a student what to do.
+String _instruction(String type) => const {
+      'mcq': 'Choose one answer',
+      'multi': 'Choose every correct answer',
+      'tf': 'True or false',
+      'essay': 'Write your answer',
+      'short': 'Type a short answer',
+      'numeric': 'Enter a number',
+      'ordering': 'Put them in the right order',
+      'matching': 'Match each row',
+      'image': 'Tap the correct point',
+      'case': 'Read the case, then answer',
+    }[type] ??
+    type;
 
 String questionTypesLabel(String type) => const {
       'mcq': 'MCQ',
