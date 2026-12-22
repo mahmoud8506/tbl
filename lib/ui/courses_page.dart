@@ -20,6 +20,7 @@ class _CoursesPageState extends State<CoursesPage> {
   Map<int, List<TblMaterial>> _materials = {};
   Map<int, int> _moduleCounts = {};
   bool _loading = true;
+  String? _err;
 
   @override
   void initState() {
@@ -28,22 +29,23 @@ class _CoursesPageState extends State<CoursesPage> {
   }
 
   Future<void> _load() async {
-    final courses = await Db.courses();
-    final modules = widget.course == null ? <Module>[] : await Db.modules(widget.course!.id);
-    final materials = <int, List<TblMaterial>>{};
-    final counts = <int, int>{};
-    for (final m in modules) {
-      materials[m.id] = await Db.materials(m.id);
-      counts[m.id] = await Db.moduleStudentCount(m.id);
+    try {
+      final courses = await Db.courses();
+      final modules = widget.course == null ? <Module>[] : await Db.modules(widget.course!.id);
+      // Two queries for the whole course instead of two per module.
+      final materials = await Db.materialsFor(modules.map((m) => m.id));
+      final counts = await Db.moduleStudentCounts();
+      if (!mounted) return;
+      setState(() {
+        _courses = courses;
+        _modules = modules;
+        _materials = materials;
+        _moduleCounts = counts;
+        _loading = false;
+      });
+    } catch (e) {
+      if (mounted) setState(() { _err = '$e'; _loading = false; });
     }
-    if (!mounted) return;
-    setState(() {
-      _courses = courses;
-      _modules = modules;
-      _materials = materials;
-      _moduleCounts = counts;
-      _loading = false;
-    });
   }
 
   Future<void> _editCourse([Course? course]) async {
@@ -285,7 +287,8 @@ class _CoursesPageState extends State<CoursesPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const Padding(padding: EdgeInsets.only(top: 60), child: Center(child: CircularProgressIndicator()));
+    if (_loading) return const LoadingPane();
+    if (_err != null) return ErrorPane(_err!, onRetry: _load);
     final c = widget.course;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -20,6 +20,7 @@ class _DashboardPageState extends State<DashboardPage> {
   List<TblSession> _sessions = const [];
   List<Module> _modules = const [];
   bool _loading = true;
+  String? _err;
 
   @override
   void initState() {
@@ -34,25 +35,29 @@ class _DashboardPageState extends State<DashboardPage> {
   }
 
   Future<void> _load() async {
-    final c = widget.course;
-    if (c == null) {
-      setState(() => _loading = false);
-      return;
+    try {
+      final c = widget.course;
+      if (c == null) {
+        setState(() => _loading = false);
+        return;
+      }
+      final stats = <String, int>{};
+      stats['students'] = await Db.count('SELECT COUNT(*) FROM enrollments WHERE course_id = ?', [c.id]);
+      stats['sessions'] = await Db.count('SELECT COUNT(*) FROM sessions WHERE course_id = ?', [c.id]);
+      stats['questions'] = await Db.count('SELECT COUNT(*) FROM questions WHERE course_id = ?', [c.id]);
+      stats['modules'] = await Db.count('SELECT COUNT(*) FROM modules WHERE course_id = ?', [c.id]);
+      final sessions = await Db.sessions(courseId: c.id);
+      final modules = await Db.modules(c.id);
+      if (!mounted) return;
+      setState(() {
+        _stats = stats;
+        _sessions = sessions;
+        _modules = modules;
+        _loading = false;
+      });
+    } catch (e) {
+      if (mounted) setState(() { _err = '$e'; _loading = false; });
     }
-    final stats = <String, int>{};
-    stats['students'] = await Db.count('SELECT COUNT(*) FROM enrollments WHERE course_id = ?', [c.id]);
-    stats['sessions'] = await Db.count('SELECT COUNT(*) FROM sessions WHERE course_id = ?', [c.id]);
-    stats['questions'] = await Db.count('SELECT COUNT(*) FROM questions WHERE course_id = ?', [c.id]);
-    stats['modules'] = await Db.count('SELECT COUNT(*) FROM modules WHERE course_id = ?', [c.id]);
-    final sessions = await Db.sessions(courseId: c.id);
-    final modules = await Db.modules(c.id);
-    if (!mounted) return;
-    setState(() {
-      _stats = stats;
-      _sessions = sessions;
-      _modules = modules;
-      _loading = false;
-    });
   }
 
   @override
@@ -67,9 +72,8 @@ class _DashboardPageState extends State<DashboardPage> {
         ],
       );
     }
-    if (_loading) {
-      return const Padding(padding: EdgeInsets.only(top: 60), child: Center(child: CircularProgressIndicator()));
-    }
+    if (_loading) return const LoadingPane();
+    if (_err != null) return ErrorPane(_err!, onRetry: _load);
     final next = _sessions.isEmpty ? null : _sessions.first;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

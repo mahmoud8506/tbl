@@ -159,6 +159,7 @@ class _StudentHomePageState extends State<StudentHomePage> {
   List<Student> _teammates = const [];
   Team? _team;
   bool _loading = true;
+  String? _err;
 
   @override
   void initState() {
@@ -167,47 +168,55 @@ class _StudentHomePageState extends State<StudentHomePage> {
   }
 
   Future<void> _load() async {
-    final session = await Db.session(widget.sessionId);
-    final steps = await Db.steps(widget.sessionId);
-    final all = await Db.sessionQuestions(widget.sessionId);
-    var teamOf = await Db.teamOfStudent(widget.sessionId);
-    if (!teamOf.containsKey(widget.student.id)) {
-      // A checked-in student must have a team before the team readiness test.
-      await Db.ensureTeamsForSession(widget.sessionId);
-      teamOf = await Db.teamOfStudent(widget.sessionId);
-    }
-    final teamId = teamOf[widget.student.id];
-    Team? team;
-    List<Student> teammates = const [];
-    if (teamId != null) {
-      final teams = await Db.teams(widget.sessionId);
-      team = teams.where((t) => t.id == teamId).firstOrNull;
-      teammates = (await Db.teamMembers(teamId)).where((s) => s.id != widget.student.id).toList();
-    }
-    final teamAnswers = <int, ({String answer, String by})>{};
-    if (teamId != null) {
-      final rows = await Db.q(
-        'SELECT tr.question_id, tr.answer, s.name AS by_name FROM team_responses tr '
-        'LEFT JOIN students s ON s.id = tr.submitted_by WHERE tr.session_id = ? AND tr.team_id = ?',
-        [widget.sessionId, teamId],
-      );
-      for (final r in rows) {
-        teamAnswers[r['question_id'] as int] = (
-          answer: (r['answer'] ?? '') as String,
-          by: (r['by_name'] ?? 'a teammate') as String,
-        );
+    try {
+      final session = await Db.session(widget.sessionId);
+      if (session == null) {
+        if (mounted) setState(() { _err = 'Session ${widget.sessionId} is not in the database.'; _loading = false; });
+        return;
       }
+      final steps = await Db.steps(widget.sessionId);
+      final all = await Db.sessionQuestions(widget.sessionId);
+      var teamOf = await Db.teamOfStudent(widget.sessionId);
+      if (!teamOf.containsKey(widget.student.id)) {
+        // A checked-in student must have a team before the team readiness test.
+        await Db.ensureTeamsForSession(widget.sessionId);
+        teamOf = await Db.teamOfStudent(widget.sessionId);
+      }
+      final teamId = teamOf[widget.student.id];
+      Team? team;
+      List<Student> teammates = const [];
+      if (teamId != null) {
+        final teams = await Db.teams(widget.sessionId);
+        team = teams.where((t) => t.id == teamId).firstOrNull;
+        teammates = (await Db.teamMembers(teamId)).where((s) => s.id != widget.student.id).toList();
+      }
+      final teamAnswers = <int, ({String answer, String by})>{};
+      if (teamId != null) {
+        final rows = await Db.q(
+          'SELECT tr.question_id, tr.answer, s.name AS by_name FROM team_responses tr '
+          'LEFT JOIN students s ON s.id = tr.submitted_by WHERE tr.session_id = ? AND tr.team_id = ?',
+          [widget.sessionId, teamId],
+        );
+        for (final r in rows) {
+          teamAnswers[r['question_id'] as int] = (
+            answer: (r['answer'] ?? '') as String,
+            by: (r['by_name'] ?? 'a teammate') as String,
+          );
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _session = session;
+        _steps = steps;
+        _questions = all;
+        _team = team;
+        _teammates = teammates;
+        _teamAnswers = teamAnswers;
+        _loading = false;
+      });
+    } catch (e) {
+      if (mounted) setState(() { _err = '$e'; _loading = false; });
     }
-    if (!mounted) return;
-    setState(() {
-      _session = session;
-      _steps = steps;
-      _questions = all;
-      _team = team;
-      _teammates = teammates;
-      _teamAnswers = teamAnswers;
-      _loading = false;
-    });
   }
 
   SessionStep? get _current {
@@ -272,7 +281,18 @@ class _StudentHomePageState extends State<StudentHomePage> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    if (_loading) return const Scaffold(backgroundColor: T.canvas, body: LoadingPane());
+    if (_err != null) {
+      return Scaffold(
+        backgroundColor: T.canvas,
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: AppCard(child: ErrorPane(_err!, onRetry: _load)),
+          ),
+        ),
+      );
+    }
     final step = _current;
     final quiz = step != null && step.isQuiz;
     return Scaffold(

@@ -18,6 +18,7 @@ class SchedulePage extends StatefulWidget {
 class _SchedulePageState extends State<SchedulePage> {
   List<Map<String, Object?>> _items = const [];
   bool _loading = true;
+  String? _err;
 
   @override
   void initState() {
@@ -26,12 +27,16 @@ class _SchedulePageState extends State<SchedulePage> {
   }
 
   Future<void> _load() async {
-    final rows = await Db.schedule(widget.course?.id);
-    if (!mounted) return;
-    setState(() {
-      _items = rows;
-      _loading = false;
-    });
+    try {
+      final rows = await Db.schedule(widget.course?.id);
+      if (!mounted) return;
+      setState(() {
+        _items = rows;
+        _loading = false;
+      });
+    } catch (e) {
+      if (mounted) setState(() { _err = '$e'; _loading = false; });
+    }
   }
 
   Future<void> _edit([Map<String, Object?>? item]) async {
@@ -106,7 +111,8 @@ class _SchedulePageState extends State<SchedulePage> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const Padding(padding: EdgeInsets.only(top: 60), child: Center(child: CircularProgressIndicator()));
+    if (_loading) return const LoadingPane();
+    if (_err != null) return ErrorPane(_err!, onRetry: _load);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -115,6 +121,16 @@ class _SchedulePageState extends State<SchedulePage> {
           subtitle: widget.course == null ? 'Every lecture with its day, time, topic, place and university' : '${widget.course!.code} · ${widget.course!.name}',
           actions: [FilledButton.icon(onPressed: () => _edit(), icon: const Icon(Icons.add, size: 18), label: const Text('New lecture'))],
         ),
+        if (_items.isEmpty)
+          AppCard(
+            child: EmptyState(
+              icon: Icons.calendar_month_outlined,
+              title: 'No lectures yet',
+              text: 'Add the weekly lectures: day, time, topic, place and university.',
+              action: FilledButton.icon(onPressed: () => _edit(), icon: const Icon(Icons.add, size: 18), label: const Text('New lecture')),
+            ),
+          )
+        else
         LayoutBuilder(builder: (context, cons) {
           final cols = cons.maxWidth > 1100 ? 4 : (cons.maxWidth > 760 ? 2 : 1);
           final cards = <Widget>[

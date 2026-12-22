@@ -37,6 +37,7 @@ class _QuestionBankPageState extends State<QuestionBankPage> {
   int? _moduleFilter;
   String? _typeFilter;
   bool _loading = true;
+  String? _err;
 
   @override
   void initState() {
@@ -64,19 +65,23 @@ class _QuestionBankPageState extends State<QuestionBankPage> {
   }
 
   Future<void> _load() async {
-    final c = widget.course;
-    if (c == null) {
-      setState(() => _loading = false);
-      return;
+    try {
+      final c = widget.course;
+      if (c == null) {
+        setState(() => _loading = false);
+        return;
+      }
+      final questions = await Db.questions(courseId: c.id);
+      final modules = await Db.modules(c.id);
+      if (!mounted) return;
+      setState(() {
+        _questions = questions;
+        _modules = modules;
+        _loading = false;
+      });
+    } catch (e) {
+      if (mounted) setState(() { _err = '$e'; _loading = false; });
     }
-    final questions = await Db.questions(courseId: c.id);
-    final modules = await Db.modules(c.id);
-    if (!mounted) return;
-    setState(() {
-      _questions = questions;
-      _modules = modules;
-      _loading = false;
-    });
   }
 
   Future<void> _import() async {
@@ -209,7 +214,8 @@ class _QuestionBankPageState extends State<QuestionBankPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const Padding(padding: EdgeInsets.only(top: 60), child: Center(child: CircularProgressIndicator()));
+    if (_loading) return const LoadingPane();
+    if (_err != null) return ErrorPane(_err!, onRetry: _load);
     final c = widget.course;
     if (c == null) {
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

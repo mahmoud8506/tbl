@@ -17,6 +17,7 @@ class _SettingsPageState extends State<SettingsPage> {
   String _where = '';
   Map<String, int> _counts = {};
   bool _loading = true;
+  String? _err;
 
   @override
   void initState() {
@@ -25,27 +26,31 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _load() async {
-    String where;
     try {
-      where = await Db.describe();
+      String where;
+      try {
+        where = await Db.describe();
+      } catch (e) {
+        where = 'unknown';
+      }
+      final counts = <String, int>{
+        'Courses': await Db.count('SELECT COUNT(*) FROM courses'),
+        'Modules': await Db.count('SELECT COUNT(*) FROM modules'),
+        'Materials': await Db.count('SELECT COUNT(*) FROM materials'),
+        'Students': await Db.count('SELECT COUNT(*) FROM students'),
+        'Sessions': await Db.count('SELECT COUNT(*) FROM sessions'),
+        'Questions': await Db.count('SELECT COUNT(*) FROM questions'),
+        'Answers': await Db.count('SELECT COUNT(*) FROM responses'),
+      };
+      if (!mounted) return;
+      setState(() {
+        _where = where;
+        _counts = counts;
+        _loading = false;
+      });
     } catch (e) {
-      where = 'unknown';
+      if (mounted) setState(() { _err = '$e'; _loading = false; });
     }
-    final counts = <String, int>{
-      'Courses': await Db.count('SELECT COUNT(*) FROM courses'),
-      'Modules': await Db.count('SELECT COUNT(*) FROM modules'),
-      'Materials': await Db.count('SELECT COUNT(*) FROM materials'),
-      'Students': await Db.count('SELECT COUNT(*) FROM students'),
-      'Sessions': await Db.count('SELECT COUNT(*) FROM sessions'),
-      'Questions': await Db.count('SELECT COUNT(*) FROM questions'),
-      'Answers': await Db.count('SELECT COUNT(*) FROM responses'),
-    };
-    if (!mounted) return;
-    setState(() {
-      _where = where;
-      _counts = counts;
-      _loading = false;
-    });
   }
 
   Future<void> _exportEverything() async {
@@ -78,7 +83,8 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const Padding(padding: EdgeInsets.only(top: 60), child: Center(child: CircularProgressIndicator()));
+    if (_loading) return const LoadingPane();
+    if (_err != null) return ErrorPane(_err!, onRetry: _load);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

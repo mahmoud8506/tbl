@@ -276,3 +276,52 @@ Future<bool> confirmDialog(BuildContext context, String title, String text, {Str
 }
 
 InputDecoration field(String label, {String? hint, Widget? suffix}) => InputDecoration(labelText: label, hintText: hint, suffixIcon: suffix);
+
+
+/// One loading look for every screen, so a slow query never shows a bare
+/// spinner in an empty pane.
+class LoadingPane extends StatelessWidget {
+  final String label;
+  const LoadingPane({super.key, this.label = 'Loading…'});
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 56),
+        child: Column(
+          children: [
+            const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.2)),
+            const SizedBox(height: 12),
+            Text(label, style: const TextStyle(fontSize: 12.5, color: T.muted)),
+          ],
+        ),
+      );
+}
+
+/// Shown when a screen's data could not be read. Always offers a retry, so a
+/// failed query never leaves the screen on a spinner.
+class ErrorPane extends StatelessWidget {
+  final String error;
+  final Future<void> Function()? onRetry;
+  const ErrorPane(this.error, {super.key, this.onRetry});
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 36, horizontal: 16),
+        child: Column(
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: const BoxDecoration(color: T.redSoft, shape: BoxShape.circle),
+              child: const Icon(Icons.error_outline, color: T.red, size: 24),
+            ),
+            const SizedBox(height: 12),
+            const Text('Could not load this screen', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: T.ink)),
+            const SizedBox(height: 6),
+            SelectableText(error, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: T.muted)),
+            if (onRetry != null) ...[
+              const SizedBox(height: 14),
+              OutlinedButton.icon(onPressed: () => onRetry!(), icon: const Icon(Icons.refresh, size: 16), label: const Text('Try again')),
+            ],
+          ],
+        ),
+      );
+}

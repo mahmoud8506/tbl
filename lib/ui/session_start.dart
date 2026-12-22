@@ -23,6 +23,7 @@ class _SessionStartPageState extends State<SessionStartPage> {
   int _teams = 0;
   int _questions = 0;
   bool _loading = true;
+  String? _err;
 
   @override
   void initState() {
@@ -31,20 +32,28 @@ class _SessionStartPageState extends State<SessionStartPage> {
   }
 
   Future<void> _load() async {
-    final session = await Db.session(widget.sessionId);
-    final steps = await Db.steps(widget.sessionId);
-    final students = await Db.count('SELECT COUNT(*) FROM attendance WHERE session_id = ?', [widget.sessionId]);
-    final teams = await Db.count('SELECT COUNT(*) FROM teams WHERE session_id = ?', [widget.sessionId]);
-    final questions = await Db.count('SELECT COUNT(*) FROM session_questions WHERE session_id = ?', [widget.sessionId]);
-    if (!mounted) return;
-    setState(() {
-      _session = session;
-      _steps = steps;
-      _students = students;
-      _teams = teams;
-      _questions = questions;
-      _loading = false;
-    });
+    try {
+      final session = await Db.session(widget.sessionId);
+      if (session == null) {
+        if (mounted) setState(() { _err = 'Session ${widget.sessionId} is not in the database.'; _loading = false; });
+        return;
+      }
+      final steps = await Db.steps(widget.sessionId);
+      final students = await Db.count('SELECT COUNT(*) FROM attendance WHERE session_id = ?', [widget.sessionId]);
+      final teams = await Db.count('SELECT COUNT(*) FROM teams WHERE session_id = ?', [widget.sessionId]);
+      final questions = await Db.count('SELECT COUNT(*) FROM session_questions WHERE session_id = ?', [widget.sessionId]);
+      if (!mounted) return;
+      setState(() {
+        _session = session;
+        _steps = steps;
+        _students = students;
+        _teams = teams;
+        _questions = questions;
+        _loading = false;
+      });
+    } catch (e) {
+      if (mounted) setState(() { _err = '$e'; _loading = false; });
+    }
   }
 
   int get _totalMinutes => _steps.fold(0, (sum, s) => sum + s.durationMin);
@@ -61,7 +70,18 @@ class _SessionStartPageState extends State<SessionStartPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    if (_loading) return const Scaffold(backgroundColor: T.canvas, body: LoadingPane());
+    if (_err != null) {
+      return Scaffold(
+        backgroundColor: T.canvas,
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: AppCard(child: ErrorPane(_err!, onRetry: _load)),
+          ),
+        ),
+      );
+    }
     final s = _session;
     return Scaffold(
       backgroundColor: T.canvas,

@@ -24,6 +24,7 @@ class _TeamsPageState extends State<TeamsPage> {
   Map<int, List<Student>> _members = {};
   int _size = 4;
   bool _loading = true;
+  String? _err;
 
   @override
   void initState() {
@@ -32,30 +33,32 @@ class _TeamsPageState extends State<TeamsPage> {
   }
 
   Future<void> _load() async {
-    final c = widget.course;
-    if (c == null) {
-      setState(() => _loading = false);
-      return;
+    try {
+      final c = widget.course;
+      if (c == null) {
+        setState(() => _loading = false);
+        return;
+      }
+      final sessions = await Db.sessions(courseId: c.id);
+      final session = _session ?? (sessions.isEmpty ? null : sessions.first);
+      final students = await Db.courseStudents(c.id);
+      final attended = session == null ? <int>{} : await Db.attendees(session.id);
+      final teams = session == null ? <Team>[] : await Db.teams(session.id);
+      // One query for every team's members instead of one per team.
+      final members = await Db.teamMembersFor(teams.map((t) => t.id));
+      if (!mounted) return;
+      setState(() {
+        _sessions = sessions;
+        _session = session;
+        _students = students;
+        _attended = attended;
+        _teams = teams;
+        _members = members;
+        _loading = false;
+      });
+    } catch (e) {
+      if (mounted) setState(() { _err = '$e'; _loading = false; });
     }
-    final sessions = await Db.sessions(courseId: c.id);
-    final session = _session ?? (sessions.isEmpty ? null : sessions.first);
-    final students = await Db.courseStudents(c.id);
-    final attended = session == null ? <int>{} : await Db.attendees(session.id);
-    final teams = session == null ? <Team>[] : await Db.teams(session.id);
-    final members = <int, List<Student>>{};
-    for (final t in teams) {
-      members[t.id] = await Db.teamMembers(t.id);
-    }
-    if (!mounted) return;
-    setState(() {
-      _sessions = sessions;
-      _session = session;
-      _students = students;
-      _attended = attended;
-      _teams = teams;
-      _members = members;
-      _loading = false;
-    });
   }
 
   Future<void> _formTeams() async {
@@ -116,7 +119,8 @@ class _TeamsPageState extends State<TeamsPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const Padding(padding: EdgeInsets.only(top: 60), child: Center(child: CircularProgressIndicator()));
+    if (_loading) return const LoadingPane();
+    if (_err != null) return ErrorPane(_err!, onRetry: _load);
     if (widget.course == null) {
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         const PageHeader(title: 'Teams'),

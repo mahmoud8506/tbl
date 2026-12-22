@@ -28,6 +28,7 @@ class _ResultsPageState extends State<ResultsPage> {
   Map<int, double> _questionIrat = {};
   Map<int, double> _questionTrat = {};
   bool _loading = true;
+  String? _err;
 
   @override
   void initState() {
@@ -36,62 +37,66 @@ class _ResultsPageState extends State<ResultsPage> {
   }
 
   Future<void> _load() async {
-    final c = widget.course;
-    if (c == null) {
-      setState(() => _loading = false);
-      return;
-    }
-    final sessions = await Db.sessions(courseId: c.id);
-    final session = _session ?? (sessions.isEmpty ? null : sessions.first);
-    if (session == null) {
+    try {
+      final c = widget.course;
+      if (c == null) {
+        setState(() => _loading = false);
+        return;
+      }
+      final sessions = await Db.sessions(courseId: c.id);
+      final session = _session ?? (sessions.isEmpty ? null : sessions.first);
+      if (session == null) {
+        setState(() {
+          _sessions = sessions;
+          _loading = false;
+        });
+        return;
+      }
+      final questions = await Db.sessionQuestions(session.id);
+      final students = await Db.courseStudents(c.id);
+      final teams = await Db.teams(session.id);
+      final teamOf = await Db.teamOfStudent(session.id);
+      final iratRows = await Db.q(
+        'SELECT student_id, SUM(score) AS s FROM responses WHERE session_id = ? AND phase = ? GROUP BY student_id',
+        [session.id, 'irat'],
+      );
+      final irat = {for (final r in iratRows) (r['student_id'] as int): ((r['s'] as num?) ?? 0).toDouble()};
+      final tratRows = await Db.q(
+        'SELECT team_id, SUM(score) AS s FROM team_responses WHERE session_id = ? AND phase = ? GROUP BY team_id',
+        [session.id, 'trat'],
+      );
+      final trat = {for (final r in tratRows) (r['team_id'] as int): ((r['s'] as num?) ?? 0).toDouble()};
+      final peerRows = await Db.q(
+        'SELECT ratee_id, AVG(score) AS a FROM peer_ratings WHERE session_id = ? GROUP BY ratee_id',
+        [session.id],
+      );
+      final peer = {for (final r in peerRows) (r['ratee_id'] as int): ((r['a'] as num?) ?? 0).toDouble()};
+      final qiRows = await Db.q(
+        'SELECT question_id, AVG(score) AS a FROM responses WHERE session_id = ? AND phase = ? GROUP BY question_id',
+        [session.id, 'irat'],
+      );
+      final qtRows = await Db.q(
+        'SELECT question_id, AVG(score) AS a FROM team_responses WHERE session_id = ? AND phase = ? GROUP BY question_id',
+        [session.id, 'trat'],
+      );
+      if (!mounted) return;
       setState(() {
         _sessions = sessions;
+        _session = session;
+        _questions = questions;
+        _students = students;
+        _teams = teams;
+        _teamOf = teamOf;
+        _irat = irat;
+        _trat = trat;
+        _peer = peer;
+        _questionIrat = {for (final r in qiRows) (r['question_id'] as int): ((r['a'] as num?) ?? 0).toDouble()};
+        _questionTrat = {for (final r in qtRows) (r['question_id'] as int): ((r['a'] as num?) ?? 0).toDouble()};
         _loading = false;
       });
-      return;
+    } catch (e) {
+      if (mounted) setState(() { _err = '$e'; _loading = false; });
     }
-    final questions = await Db.sessionQuestions(session.id);
-    final students = await Db.courseStudents(c.id);
-    final teams = await Db.teams(session.id);
-    final teamOf = await Db.teamOfStudent(session.id);
-    final iratRows = await Db.q(
-      'SELECT student_id, SUM(score) AS s FROM responses WHERE session_id = ? AND phase = ? GROUP BY student_id',
-      [session.id, 'irat'],
-    );
-    final irat = {for (final r in iratRows) (r['student_id'] as int): ((r['s'] as num?) ?? 0).toDouble()};
-    final tratRows = await Db.q(
-      'SELECT team_id, SUM(score) AS s FROM team_responses WHERE session_id = ? AND phase = ? GROUP BY team_id',
-      [session.id, 'trat'],
-    );
-    final trat = {for (final r in tratRows) (r['team_id'] as int): ((r['s'] as num?) ?? 0).toDouble()};
-    final peerRows = await Db.q(
-      'SELECT ratee_id, AVG(score) AS a FROM peer_ratings WHERE session_id = ? GROUP BY ratee_id',
-      [session.id],
-    );
-    final peer = {for (final r in peerRows) (r['ratee_id'] as int): ((r['a'] as num?) ?? 0).toDouble()};
-    final qiRows = await Db.q(
-      'SELECT question_id, AVG(score) AS a FROM responses WHERE session_id = ? AND phase = ? GROUP BY question_id',
-      [session.id, 'irat'],
-    );
-    final qtRows = await Db.q(
-      'SELECT question_id, AVG(score) AS a FROM team_responses WHERE session_id = ? AND phase = ? GROUP BY question_id',
-      [session.id, 'trat'],
-    );
-    if (!mounted) return;
-    setState(() {
-      _sessions = sessions;
-      _session = session;
-      _questions = questions;
-      _students = students;
-      _teams = teams;
-      _teamOf = teamOf;
-      _irat = irat;
-      _trat = trat;
-      _peer = peer;
-      _questionIrat = {for (final r in qiRows) (r['question_id'] as int): ((r['a'] as num?) ?? 0).toDouble()};
-      _questionTrat = {for (final r in qtRows) (r['question_id'] as int): ((r['a'] as num?) ?? 0).toDouble()};
-      _loading = false;
-    });
   }
 
   double get _avgIrat {
@@ -142,7 +147,8 @@ class _ResultsPageState extends State<ResultsPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const Padding(padding: EdgeInsets.only(top: 60), child: Center(child: CircularProgressIndicator()));
+    if (_loading) return const LoadingPane();
+    if (_err != null) return ErrorPane(_err!, onRetry: _load);
     if (widget.course == null) {
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         const PageHeader(title: 'Results'),

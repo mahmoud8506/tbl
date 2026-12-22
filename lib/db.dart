@@ -78,6 +78,13 @@ class Db {
 
   static Future<void> _configure(Database db) async {
     await db.execute('PRAGMA foreign_keys = ON');
+    // Write-ahead logging keeps reads fast while a session is writing answers.
+    // Not every backend supports it (the browser build does not), so a refusal
+    // here must not stop the app from opening.
+    try {
+      await db.execute('PRAGMA journal_mode = WAL');
+      await db.execute('PRAGMA synchronous = NORMAL');
+    } catch (_) {}
   }
 
   static Future<void> _createTables(Database db, int version) async {
@@ -340,6 +347,22 @@ class Db {
       key TEXT PRIMARY KEY,
       value TEXT
     )''',
+    'CREATE INDEX IF NOT EXISTS idx_modules_course ON modules(course_id)',
+    'CREATE INDEX IF NOT EXISTS idx_materials_module ON materials(module_id)',
+    'CREATE INDEX IF NOT EXISTS idx_module_students ON module_students(module_id, student_id)',
+    'CREATE INDEX IF NOT EXISTS idx_enrollments_course ON enrollments(course_id, student_id)',
+    'CREATE INDEX IF NOT EXISTS idx_sessions_course ON sessions(course_id, session_date)',
+    'CREATE INDEX IF NOT EXISTS idx_steps_session ON session_steps(session_id, position)',
+    'CREATE INDEX IF NOT EXISTS idx_session_questions ON session_questions(session_id, position)',
+    'CREATE INDEX IF NOT EXISTS idx_questions_course ON questions(course_id, module_id)',
+    'CREATE INDEX IF NOT EXISTS idx_options_question ON question_options(question_id)',
+    'CREATE INDEX IF NOT EXISTS idx_teams_session ON teams(session_id)',
+    'CREATE INDEX IF NOT EXISTS idx_team_members ON team_members(team_id, student_id)',
+    'CREATE INDEX IF NOT EXISTS idx_attendance_session ON attendance(session_id, student_id)',
+    'CREATE INDEX IF NOT EXISTS idx_responses_session ON responses(session_id, phase, student_id)',
+    'CREATE INDEX IF NOT EXISTS idx_team_responses_session ON team_responses(session_id, phase, team_id)',
+    'CREATE INDEX IF NOT EXISTS idx_peer_session ON peer_ratings(session_id, ratee_id)',
+    'CREATE INDEX IF NOT EXISTS idx_schedule_course ON schedule_items(course_id)',
   ];
 
   // ---------------------------------------------------------------- queries
@@ -363,6 +386,43 @@ class Db {
       ))
           .map(Student.from)
           .toList();
+
+  /// Student counts for every module at once, so a course page runs one query
+  /// instead of one per module.
+  static Future<Map<int, int>> moduleStudentCounts() async {
+    final rows = await q('SELECT module_id, COUNT(*) AS n FROM module_students GROUP BY module_id');
+    return {for (final r in rows) (r['module_id'] as int): ((r['n'] as num?) ?? 0).toInt()};
+  }
+
+  /// Materials for a set of modules in a single query.
+  static Future<Map<int, List<TblMaterial>>> materialsFor(Iterable<int> moduleIds) async {
+    final ids = moduleIds.toList();
+    if (ids.isEmpty) return {};
+    final marks = List.filled(ids.length, '?').join(',');
+    final rows = await q('SELECT * FROM materials WHERE module_id IN ($marks) ORDER BY id', ids);
+    final out = <int, List<TblMaterial>>{};
+    for (final r in rows) {
+      final m = TblMaterial.from(r);
+      (out[m.moduleId] ??= <TblMaterial>[]).add(m);
+    }
+    return out;
+  }
+
+  /// Members of every team in one query, keyed by team id.
+  static Future<Map<int, List<Student>>> teamMembersFor(Iterable<int> teamIds) async {
+    final ids = teamIds.toList();
+    if (ids.isEmpty) return {};
+    final marks = List.filled(ids.length, '?').join(',');
+    final rows = await q(
+      'SELECT m.team_id AS team_id, s.* FROM team_members m JOIN students s ON s.id = m.student_id WHERE m.team_id IN ($marks) ORDER BY s.name',
+      ids,
+    );
+    final out = <int, List<Student>>{};
+    for (final r in rows) {
+      (out[(r['team_id'] as int)] ??= <Student>[]).add(Student.from(r));
+    }
+    return out;
+  }
 
   static Future<int> moduleStudentCount(int moduleId) async =>
       count('SELECT COUNT(*) FROM module_students WHERE module_id = ?', [moduleId]);

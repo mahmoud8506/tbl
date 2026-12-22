@@ -21,6 +21,7 @@ class _StudentsPageState extends State<StudentsPage> {
   TblSession? _session;
   Set<int> _attended = {};
   bool _loading = true;
+  String? _err;
 
   @override
   void initState() {
@@ -29,23 +30,27 @@ class _StudentsPageState extends State<StudentsPage> {
   }
 
   Future<void> _load() async {
-    final c = widget.course;
-    if (c == null) {
-      setState(() => _loading = false);
-      return;
+    try {
+      final c = widget.course;
+      if (c == null) {
+        setState(() => _loading = false);
+        return;
+      }
+      final students = await Db.courseStudents(c.id);
+      final sessions = await Db.sessions(courseId: c.id);
+      final session = _session ?? (sessions.isEmpty ? null : sessions.first);
+      final attended = session == null ? <int>{} : await Db.attendees(session.id);
+      if (!mounted) return;
+      setState(() {
+        _students = students;
+        _sessions = sessions;
+        _session = session;
+        _attended = attended;
+        _loading = false;
+      });
+    } catch (e) {
+      if (mounted) setState(() { _err = '$e'; _loading = false; });
     }
-    final students = await Db.courseStudents(c.id);
-    final sessions = await Db.sessions(courseId: c.id);
-    final session = _session ?? (sessions.isEmpty ? null : sessions.first);
-    final attended = session == null ? <int>{} : await Db.attendees(session.id);
-    if (!mounted) return;
-    setState(() {
-      _students = students;
-      _sessions = sessions;
-      _session = session;
-      _attended = attended;
-      _loading = false;
-    });
   }
 
   Future<void> _editStudent([Student? s]) async {
@@ -170,7 +175,8 @@ class _StudentsPageState extends State<StudentsPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const Padding(padding: EdgeInsets.only(top: 60), child: Center(child: CircularProgressIndicator()));
+    if (_loading) return const LoadingPane();
+    if (_err != null) return ErrorPane(_err!, onRetry: _load);
     final c = widget.course;
     if (c == null) {
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

@@ -19,6 +19,7 @@ class SessionsPage extends StatefulWidget {
 class _SessionsPageState extends State<SessionsPage> {
   List<TblSession> _sessions = const [];
   bool _loading = true;
+  String? _err;
 
   @override
   void initState() {
@@ -27,13 +28,17 @@ class _SessionsPageState extends State<SessionsPage> {
   }
 
   Future<void> _load() async {
-    final c = widget.course;
-    final list = c == null ? <TblSession>[] : await Db.sessions(courseId: c.id);
-    if (!mounted) return;
-    setState(() {
-      _sessions = list;
-      _loading = false;
-    });
+    try {
+      final c = widget.course;
+      final list = c == null ? <TblSession>[] : await Db.sessions(courseId: c.id);
+      if (!mounted) return;
+      setState(() {
+        _sessions = list;
+        _loading = false;
+      });
+    } catch (e) {
+      if (mounted) setState(() { _err = '$e'; _loading = false; });
+    }
   }
 
   Future<void> _newSession() async {
@@ -100,7 +105,8 @@ class _SessionsPageState extends State<SessionsPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const Padding(padding: EdgeInsets.only(top: 60), child: Center(child: CircularProgressIndicator()));
+    if (_loading) return const LoadingPane();
+    if (_err != null) return ErrorPane(_err!, onRetry: _load);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -164,6 +170,7 @@ class SessionRunPage extends StatefulWidget {
 }
 
 class _SessionRunPageState extends State<SessionRunPage> {
+  String? _err;
   TblSession? _session;
   List<SessionStep> _steps = const [];
   List<Question> _questions = const [];
@@ -172,6 +179,9 @@ class _SessionRunPageState extends State<SessionRunPage> {
   int _students = 0;
   int _teams = 0;
   Timer? _ticker;
+  /// Ticks once a second. Only the clock listens, so the rest of the screen is
+  /// not rebuilt every second.
+  final ValueNotifier<int> _tick = ValueNotifier<int>(0);
   bool _running = false;
   DateTime? _startedAt;
   int _elapsedBefore = 0;
@@ -181,34 +191,43 @@ class _SessionRunPageState extends State<SessionRunPage> {
     super.initState();
     _load();
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (_running && mounted) setState(() {});
+      if (_running) _tick.value++;
     });
   }
 
   @override
   void dispose() {
     _ticker?.cancel();
+    _tick.dispose();
     super.dispose();
   }
 
   Future<void> _load() async {
-    final session = await Db.session(widget.sessionId);
-    final steps = await Db.steps(widget.sessionId);
-    final questions = await Db.sessionQuestions(widget.sessionId);
-    final irat = await Db.count('SELECT COUNT(DISTINCT student_id) FROM responses WHERE session_id = ? AND phase = ?', [widget.sessionId, 'irat']);
-    final trat = await Db.count('SELECT COUNT(*) FROM team_responses WHERE session_id = ? AND phase = ?', [widget.sessionId, 'trat']);
-    final students = await Db.count('SELECT COUNT(*) FROM attendance WHERE session_id = ?', [widget.sessionId]);
-    final teams = await Db.count('SELECT COUNT(*) FROM teams WHERE session_id = ?', [widget.sessionId]);
-    if (!mounted) return;
-    setState(() {
-      _session = session;
-      _steps = steps;
-      _questions = questions;
-      _answeredIrat = irat;
-      _answeredTrat = trat;
-      _students = students;
-      _teams = teams;
-    });
+    try {
+      final session = await Db.session(widget.sessionId);
+      if (session == null) {
+        if (mounted) setState(() => _err = 'Session ${widget.sessionId} is not in the database.');
+        return;
+      }
+      final steps = await Db.steps(widget.sessionId);
+      final questions = await Db.sessionQuestions(widget.sessionId);
+      final irat = await Db.count('SELECT COUNT(DISTINCT student_id) FROM responses WHERE session_id = ? AND phase = ?', [widget.sessionId, 'irat']);
+      final trat = await Db.count('SELECT COUNT(*) FROM team_responses WHERE session_id = ? AND phase = ?', [widget.sessionId, 'trat']);
+      final students = await Db.count('SELECT COUNT(*) FROM attendance WHERE session_id = ?', [widget.sessionId]);
+      final teams = await Db.count('SELECT COUNT(*) FROM teams WHERE session_id = ?', [widget.sessionId]);
+      if (!mounted) return;
+      setState(() {
+        _session = session;
+        _steps = steps;
+        _questions = questions;
+        _answeredIrat = irat;
+        _answeredTrat = trat;
+        _students = students;
+        _teams = teams;
+      });
+    } catch (e) {
+      if (mounted) setState(() => _err = '$e');
+    }
   }
 
   SessionStep? get _current {
@@ -270,6 +289,20 @@ class _SessionRunPageState extends State<SessionRunPage> {
   @override
   Widget build(BuildContext context) {
     final step = _current;
+    if (_err != null) {
+      return Scaffold(
+        backgroundColor: T.canvas,
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: AppCard(child: ErrorPane(_err!, onRetry: _load)),
+          ),
+        ),
+      );
+    }
+    if (_session == null) {
+      return const Scaffold(backgroundColor: T.canvas, body: LoadingPane(label: 'Loading session…'));
+    }
     return Scaffold(
       backgroundColor: T.canvas,
       appBar: AppBar(
@@ -296,7 +329,11 @@ class _SessionRunPageState extends State<SessionRunPage> {
                     subtitle: step == null ? '' : 'Step ${(_session?.currentStep ?? 0) + 1} of ${_steps.length} · ${step.durationMin} minutes',
                     child: Column(
                       children: [
-                        Text(_mmss(_remainingSeconds), style: const TextStyle(fontSize: 54, fontWeight: FontWeight.w800, color: T.ink, letterSpacing: -1.5)),
+                        ValueListenableBuilder<int>(
+                          valueListenable: _tick,
+                          builder: (context, _, __) => Text(_mmss(_remainingSeconds),
+                              style: const TextStyle(fontSize: 54, fontWeight: FontWeight.w800, color: T.ink, letterSpacing: -1.5)),
+                        ),
                         const SizedBox(height: 6),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.center,
