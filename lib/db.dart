@@ -1,0 +1,379 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:path/path.dart' as p;
+import 'package:sqflite/sqflite.dart';
+import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
+
+import 'backend.dart';
+import 'models.dart';
+import 'seed.dart';
+
+/// One local SQLite database (`tbl.db`) is the only source of truth.
+/// Android: the platform SQLite file. Browser: sqlite3 wasm kept by the
+/// browser. Desktop launcher: the real tbl.db file next to the exe.
+class Db {
+  static Backend? _b;
+  static const dbName = 'tbl.db';
+  static const schemaVersion = 1;
+
+  static Future<Backend> backend() async {
+    final existing = _b;
+    if (existing != null) return existing;
+
+    final bridge = await findBridge();
+    if (bridge != null) {
+      await _ensureSchema(bridge);
+      _b = bridge;
+      return bridge;
+    }
+
+    final Database db;
+    final String label;
+    if (kIsWeb) {
+      databaseFactory = databaseFactoryFfiWeb;
+      db = await databaseFactory.openDatabase(
+        dbName,
+        options: OpenDatabaseOptions(version: schemaVersion, onConfigure: _configure, onCreate: _create),
+      );
+      label = 'Browser storage for this address (tbl.db, sqlite3 wasm)';
+    } else {
+      final dir = await getDatabasesPath();
+      final path = p.join(dir, dbName);
+      db = await openDatabase(path, version: schemaVersion, onConfigure: _configure, onCreate: _create);
+      label = path;
+    }
+    final b = SqfliteBackend(db, label);
+    _b = b;
+    return b;
+  }
+
+  static Future<void> _configure(Database db) async {
+    await db.execute('PRAGMA foreign_keys = ON');
+  }
+
+  static Future<void> _create(Database db, int version) async {
+    final batch = db.batch();
+    for (final sql in schema) {
+      batch.execute(sql);
+    }
+    await batch.commit(noResult: true);
+    await seedDatabase(SqfliteBackend(db, dbName));
+  }
+
+  static Future<void> _ensureSchema(Backend b) async {
+    final rows = await b.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name='courses'");
+    final fresh = rows.isEmpty;
+    for (final sql in schema) {
+      await b.execute(sql);
+    }
+    if (fresh) await seedDatabase(b);
+  }
+
+  static Future<void> upgrade() async {
+    final b = await backend();
+    for (final sql in schema) {
+      await b.execute(sql);
+    }
+  }
+
+  static Future<List<Map<String, Object?>>> q(String sql, [List<Object?>? args]) async {
+    final b = await backend();
+    return b.rawQuery(sql, args);
+  }
+
+  static Future<void> exec(String sql, [List<Object?>? args]) async {
+    final b = await backend();
+    if (args == null || args.isEmpty) {
+      await b.execute(sql);
+    } else {
+      await b.rawQuery(sql, args);
+    }
+  }
+
+  static Future<int> insert(String table, Map<String, Object?> values) async {
+    final b = await backend();
+    return b.insert(table, values);
+  }
+
+  static Future<int> update(String table, Map<String, Object?> values, {String? where, List<Object?>? whereArgs}) async {
+    final b = await backend();
+    return b.update(table, values, where: where, whereArgs: whereArgs);
+  }
+
+  static Future<int> delete(String table, {String? where, List<Object?>? whereArgs}) async {
+    final b = await backend();
+    return b.delete(table, where: where, whereArgs: whereArgs);
+  }
+
+  static Future<String> describe() async {
+    final b = await backend();
+    return b.describe();
+  }
+
+  static const schema = <String>[
+    '''CREATE TABLE IF NOT EXISTS courses(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      code TEXT,
+      term TEXT,
+      description TEXT,
+      created_at TEXT NOT NULL
+    )''',
+    '''CREATE TABLE IF NOT EXISTS modules(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      position INTEGER NOT NULL DEFAULT 0
+    )''',
+    '''CREATE TABLE IF NOT EXISTS materials(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      module_id INTEGER NOT NULL REFERENCES modules(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      kind TEXT NOT NULL DEFAULT 'note',
+      body TEXT,
+      link TEXT,
+      created_at TEXT NOT NULL
+    )''',
+    '''CREATE TABLE IF NOT EXISTS students(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      student_no TEXT,
+      gender TEXT NOT NULL DEFAULT 'M',
+      email TEXT,
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    )''',
+    '''CREATE TABLE IF NOT EXISTS enrollments(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+      student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+      UNIQUE(course_id, student_id)
+    )''',
+    '''CREATE TABLE IF NOT EXISTS sessions(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      session_date TEXT,
+      status TEXT NOT NULL DEFAULT 'planned',
+      attendance_code TEXT,
+      current_step INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    )''',
+    '''CREATE TABLE IF NOT EXISTS session_steps(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL,
+      title TEXT NOT NULL,
+      position INTEGER NOT NULL DEFAULT 0,
+      duration_min INTEGER NOT NULL DEFAULT 10,
+      started_at TEXT,
+      ended_at TEXT
+    )''',
+    '''CREATE TABLE IF NOT EXISTS session_questions(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+      question_id INTEGER NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+      position INTEGER NOT NULL DEFAULT 0,
+      phase TEXT NOT NULL DEFAULT 'irat',
+      UNIQUE(session_id, question_id, phase)
+    )''',
+    '''CREATE TABLE IF NOT EXISTS questions(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      course_id INTEGER REFERENCES courses(id) ON DELETE SET NULL,
+      module_id INTEGER REFERENCES modules(id) ON DELETE SET NULL,
+      type TEXT NOT NULL DEFAULT 'mcq',
+      stem TEXT NOT NULL,
+      explanation TEXT,
+      difficulty TEXT NOT NULL DEFAULT 'medium',
+      points REAL NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    )''',
+    '''CREATE TABLE IF NOT EXISTS question_options(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      question_id INTEGER NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+      label TEXT NOT NULL,
+      text TEXT NOT NULL,
+      is_correct INTEGER NOT NULL DEFAULT 0,
+      position INTEGER NOT NULL DEFAULT 0
+    )''',
+    '''CREATE TABLE IF NOT EXISTS teams(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      color TEXT NOT NULL DEFAULT '#4F46E5',
+      created_at TEXT NOT NULL
+    )''',
+    '''CREATE TABLE IF NOT EXISTS team_members(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+      student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+      UNIQUE(team_id, student_id)
+    )''',
+    '''CREATE TABLE IF NOT EXISTS attendance(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+      student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+      method TEXT NOT NULL DEFAULT 'manual',
+      checked_in_at TEXT NOT NULL,
+      UNIQUE(session_id, student_id)
+    )''',
+    '''CREATE TABLE IF NOT EXISTS responses(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+      question_id INTEGER NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+      student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+      team_id INTEGER,
+      phase TEXT NOT NULL DEFAULT 'irat',
+      answer TEXT,
+      is_correct INTEGER,
+      score REAL,
+      submitted_at TEXT NOT NULL,
+      UNIQUE(session_id, question_id, student_id, phase)
+    )''',
+    '''CREATE TABLE IF NOT EXISTS team_responses(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+      question_id INTEGER NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+      team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+      phase TEXT NOT NULL DEFAULT 'trat',
+      answer TEXT,
+      is_correct INTEGER,
+      score REAL,
+      submitted_by INTEGER,
+      submitted_at TEXT NOT NULL,
+      UNIQUE(session_id, question_id, team_id, phase)
+    )''',
+    '''CREATE TABLE IF NOT EXISTS peer_ratings(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+      rater_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+      ratee_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+      score INTEGER NOT NULL,
+      comment TEXT,
+      created_at TEXT NOT NULL,
+      UNIQUE(session_id, rater_id, ratee_id)
+    )''',
+    '''CREATE TABLE IF NOT EXISTS app_meta(
+      key TEXT PRIMARY KEY,
+      value TEXT
+    )''',
+  ];
+
+  // ---------------------------------------------------------------- queries
+  static Future<List<Course>> courses() async =>
+      (await q('SELECT * FROM courses ORDER BY id')).map(Course.from).toList();
+
+  static Future<Course?> course(int id) async {
+    final rows = await q('SELECT * FROM courses WHERE id = ?', [id]);
+    return rows.isEmpty ? null : Course.from(rows.first);
+  }
+
+  static Future<List<Module>> modules(int courseId) async =>
+      (await q('SELECT * FROM modules WHERE course_id = ? ORDER BY position, id', [courseId])).map(Module.from).toList();
+
+  static Future<List<Material>> materials(int moduleId) async =>
+      (await q('SELECT * FROM materials WHERE module_id = ? ORDER BY id', [moduleId])).map(Material.from).toList();
+
+  static Future<List<Student>> students() async =>
+      (await q('SELECT * FROM students WHERE active = 1 ORDER BY name')).map(Student.from).toList();
+
+  static Future<List<Student>> courseStudents(int courseId) async => (await q(
+        'SELECT s.* FROM students s JOIN enrollments e ON e.student_id = s.id WHERE e.course_id = ? AND s.active = 1 ORDER BY s.name',
+        [courseId],
+      ))
+          .map(Student.from)
+          .toList();
+
+  static Future<List<TblSession>> sessions({int? courseId}) async {
+    final rows = courseId == null
+        ? await q('SELECT * FROM sessions ORDER BY session_date DESC, id DESC')
+        : await q('SELECT * FROM sessions WHERE course_id = ? ORDER BY session_date DESC, id DESC', [courseId]);
+    return rows.map(TblSession.from).toList();
+  }
+
+  static Future<TblSession?> session(int id) async {
+    final rows = await q('SELECT * FROM sessions WHERE id = ?', [id]);
+    return rows.isEmpty ? null : TblSession.from(rows.first);
+  }
+
+  static Future<List<Step>> steps(int sessionId) async =>
+      (await q('SELECT * FROM session_steps WHERE session_id = ? ORDER BY position, id', [sessionId])).map(Step.from).toList();
+
+  static Future<List<Team>> teams(int sessionId) async =>
+      (await q('SELECT * FROM teams WHERE session_id = ? ORDER BY id', [sessionId])).map(Team.from).toList();
+
+  static Future<List<Student>> teamMembers(int teamId) async => (await q(
+        'SELECT s.* FROM students s JOIN team_members m ON m.student_id = s.id WHERE m.team_id = ? ORDER BY s.name',
+        [teamId],
+      ))
+          .map(Student.from)
+          .toList();
+
+  static Future<Map<int, int>> teamOfStudent(int sessionId) async {
+    final rows = await q(
+      'SELECT m.student_id, m.team_id FROM team_members m JOIN teams t ON t.id = m.team_id WHERE t.session_id = ?',
+      [sessionId],
+    );
+    return {for (final r in rows) (r['student_id'] as int): (r['team_id'] as int)};
+  }
+
+  static Future<List<Question>> questions({int? courseId, int? moduleId, String? type}) async {
+    final where = <String>[];
+    final args = <Object?>[];
+    if (courseId != null) {
+      where.add('course_id = ?');
+      args.add(courseId);
+    }
+    if (moduleId != null) {
+      where.add('module_id = ?');
+      args.add(moduleId);
+    }
+    if (type != null) {
+      where.add('type = ?');
+      args.add(type);
+    }
+    final sql = 'SELECT * FROM questions ${where.isEmpty ? '' : 'WHERE ${where.join(' AND ')}'} ORDER BY id DESC';
+    return (await q(sql, args)).map(Question.from).toList();
+  }
+
+  static Future<List<Option>> options(int questionId) async =>
+      (await q('SELECT * FROM question_options WHERE question_id = ? ORDER BY position, id', [questionId])).map(Option.from).toList();
+
+  static Future<List<Question>> sessionQuestions(int sessionId) async => (await q(
+        'SELECT q.* FROM questions q JOIN session_questions sq ON sq.question_id = q.id WHERE sq.session_id = ? ORDER BY sq.position, sq.id',
+        [sessionId],
+      ))
+          .map(Question.from)
+          .toList();
+
+  static Future<Set<int>> attendees(int sessionId) async {
+    final rows = await q('SELECT student_id FROM attendance WHERE session_id = ?', [sessionId]);
+    return {for (final r in rows) r['student_id'] as int};
+  }
+
+  static Future<void> checkIn(int sessionId, int studentId, {String method = 'manual'}) async {
+    await exec(
+      'INSERT OR IGNORE INTO attendance(session_id, student_id, method, checked_in_at) VALUES(?,?,?,?)',
+      [sessionId, studentId, method, DateTime.now().toIso8601String()],
+    );
+  }
+
+  static Future<void> checkOut(int sessionId, int studentId) async {
+    await exec('DELETE FROM attendance WHERE session_id = ? AND student_id = ?', [sessionId, studentId]);
+  }
+
+  static Future<int> count(String sql, [List<Object?>? args]) async {
+    final rows = await q(sql, args);
+    if (rows.isEmpty) return 0;
+    final v = rows.first.values.first;
+    return (v as num?)?.toInt() ?? 0;
+  }
+
+  static Future<double> avg(String sql, [List<Object?>? args]) async {
+    final rows = await q(sql, args);
+    if (rows.isEmpty) return 0;
+    final v = rows.first.values.first;
+    return (v as num?)?.toDouble() ?? 0;
+  }
+
+  static String today() => DateTime.now().toIso8601String().substring(0, 10);
+}
