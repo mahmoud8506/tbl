@@ -97,8 +97,8 @@ String _answerSheetSlide(String header) {
       final ry = cy + 220000 + r * 190000;
       b.write(_shapeText(id++, 'N$slot$r', cx + 45000, ry, 120000, 120000, ['${r + 1}'], size: 500, color: '6B7280'));
       for (var i = 0; i < 5; i++) {
-        b.write(_circle(id++, cx + 165000 + i * 105000, ry, 70000, 'ABCDE'[i]));
-        b.write(_circle(id++, cx + 790000 + i * 105000, ry, 70000, 'ABCDE'[i]));
+        b.write(_circle(id++, cx + 165000 + i * 105000, ry, 70000, 'ABCDE'[i], letterSize: 400));
+        b.write(_circle(id++, cx + 790000 + i * 105000, ry, 70000, 'ABCDE'[i], letterSize: 400));
       }
     }
   }
@@ -165,14 +165,14 @@ String _rect(int id, int x, int y, int w, int h, String color, {String? radius, 
       '<p:txBody><a:bodyPr/><a:lstStyle/><a:p/></p:txBody></p:sp>';
 }
 
-String _circle(int id, int x, int y, int d, String letter) {
+String _circle(int id, int x, int y, int d, String letter, {int letterSize = 1600}) {
   return '<p:sp><p:nvSpPr><p:cNvPr id="$id" name="Letter $letter"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>'
       '<p:spPr><a:xfrm><a:off x="$x" y="$y"/><a:ext cx="$d" cy="$d"/></a:xfrm>'
       '<a:prstGeom prst="ellipse"><a:avLst/></a:prstGeom>'
       '<a:solidFill><a:srgbClr val="EEF0FE"/></a:solidFill>'
       '<a:ln w="12700"><a:solidFill><a:srgbClr val="C7CBF5"/></a:solidFill></a:ln></p:spPr>'
       '<p:txBody><a:bodyPr anchor="ctr"/><a:lstStyle/>'
-      '<a:p><a:pPr algn="ctr"/><a:r><a:rPr lang="en-US" sz="1600" b="1"><a:solidFill><a:srgbClr val="4F46E5"/></a:solidFill></a:rPr>'
+      '<a:p><a:pPr algn="ctr"/><a:r><a:rPr lang="en-US" sz="$letterSize" b="1"><a:solidFill><a:srgbClr val="4F46E5"/></a:solidFill></a:rPr>'
       '<a:t>${_esc(letter)}</a:t></a:r></a:p></p:txBody></p:sp>';
 }
 
@@ -205,15 +205,15 @@ String _questionSlide(DeckQuestion q, String header, int n, int total) {
       size: 1200, color: 'A5B4FC', align: 'r'));
   // white card behind the question, so the text keeps high contrast
   b.write(_rect(id++, 548640, 731520, 11094720, 1600200, 'FFFFFF', radius: '4000'));
-  b.write(_shapeText(id++, 'Question', 731520, 868680, 10789920, 1400000, [q.stem], size: 2600, bold: true));
+  b.write(_shapeText(id++, 'Question', 731520, 868680, 10789920, 1400000, [q.stem], size: 3000, bold: true));
   var y = 2560320;
   b.write(_rect(id++, 548640, 2468880, 11094720, 4206240, 'FFFFFF', radius: '3000'));
   final rows = q.options.isEmpty ? <String>[] : q.options;
   final letters = q.kind == 'tf' ? 'TF' : 'ABCDE';
   for (var i = 0; i < rows.length; i++) {
     final letter = i < letters.length ? letters[i] : '${i + 1}';
-    b.write(_circle(id++, 914400, y + 45720, 457200, letter));
-    b.write(_shapeText(id++, 'Option $letter', 1600200, y, 9600000, 640080, [rows[i]], size: 1900, color: '374151'));
+    b.write(_circle(id++, 868680, y + 27432, 548640, letter, letterSize: 2000));
+    b.write(_shapeText(id++, 'Option $letter', 1645920, y, 9600000, 640080, [rows[i]], size: 2400, color: '374151'));
     y += 777240;
   }
   if (rows.isEmpty) {
