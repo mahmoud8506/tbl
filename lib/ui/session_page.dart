@@ -6,6 +6,7 @@ import '../db.dart';
 import '../models.dart';
 import '../theme.dart';
 import 'session_start.dart';
+import 'student_portal.dart';
 import 'widgets.dart';
 
 class SessionsPage extends StatefulWidget {
@@ -189,13 +190,21 @@ class _SessionRunPageState extends State<SessionRunPage> {
   bool _running = false;
   DateTime? _startedAt;
   int _elapsedBefore = 0;
+  bool _closing = false;
 
   @override
   void initState() {
     super.initState();
     _load();
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (_running) _tick.value++;
+      if (!_running) return;
+      _tick.value++;
+      // The teacher's own time for the step is the one that counts: when it
+      // reaches zero the step closes itself and the next one opens.
+      if (!_closing && _current != null && _remainingSeconds <= 0) {
+        _closing = true;
+        _timeUp();
+      }
     });
   }
 
@@ -260,6 +269,119 @@ class _SessionRunPageState extends State<SessionRunPage> {
       _running = true;
       _startedAt = DateTime.now();
     });
+  }
+
+  /// Runs when a step's countdown reaches zero.
+  Future<void> _timeUp() async {
+    final step = _current;
+    _pause();
+    if (step != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Time is up for ${step.title}. The step is closed.')),
+      );
+    }
+    await _next();
+    _closing = false;
+  }
+
+  /// Opens the student screen for one step, exactly as a student sees it, so the
+  /// teacher can check every step before (or while) it runs.
+  Future<void> _previewStep(int stepIndex) async {
+    final students = await Db.attendeeStudents(widget.sessionId);
+    final roster = students.isNotEmpty ? students : await Db.courseStudents(_session?.courseId ?? 0);
+    if (roster.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Add students to this session first.')));
+      return;
+    }
+    if (!mounted) return;
+    Student? picked = roster.first;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSt) => AlertDialog(
+          title: const Text('Preview as student'),
+          content: SizedBox(
+            width: 380,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text('You will see the step exactly as this student does. Answers are not saved.',
+                    style: TextStyle(fontSize: 12, color: T.muted)),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<int>(
+                  initialValue: picked?.id,
+                  decoration: field('Student'),
+                  items: [
+                    for (final st in roster)
+                      DropdownMenuItem(value: st.id, child: Text('${st.name}${st.number.isEmpty ? '' : ' · ${st.number}'}', overflow: TextOverflow.ellipsis)),
+                  ],
+                  onChanged: (v) => setSt(() => picked = roster.firstWhere((e) => e.id == v)),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(onPressed: picked == null ? null : () => Navigator.pop(ctx, true), child: const Text('Open preview')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || picked == null || !mounted) return;
+    await Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => StudentHomePage(
+        sessionId: widget.sessionId,
+        student: picked!,
+        preview: true,
+        previewStep: stepIndex,
+      ),
+    ));
+  }
+
+  /// The teacher sets how long each step runs; his number wins over the default.
+  Future<void> _editDuration(SessionStep step) async {
+    final minutes = TextEditingController(text: '${step.durationMin}');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Time for ${step.title}'),
+        content: SizedBox(
+          width: 320,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: minutes,
+                autofocus: true,
+                keyboardType: TextInputType.number,
+                decoration: field('Minutes'),
+                onSubmitted: (_) => Navigator.pop(ctx, true),
+              ),
+              const SizedBox(height: 8),
+              const Text('The countdown uses this and closes the step when it reaches zero.',
+                  style: TextStyle(fontSize: 11.5, color: T.muted)),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final value = int.tryParse(minutes.text.trim());
+    if (value == null || value <= 0) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter a whole number of minutes.')));
+      return;
+    }
+    await Db.update('session_steps', {'duration_min': value}, where: 'id = ?', whereArgs: [step.id]);
+    _elapsedBefore = 0;
+    _startedAt = _running ? DateTime.now() : null;
+    await _load();
   }
 
   void _pause() {
@@ -378,7 +500,7 @@ class _SessionRunPageState extends State<SessionRunPage> {
                 const SizedBox(height: 16),
                 AppCard(
                   title: 'Steps',
-                  subtitle: 'Tap a step to jump to it',
+                  subtitle: 'Tap a step to jump to it, or tap the minutes to change the time',
                   child: Column(
                     children: [
                       for (var i = 0; i < _steps.length; i++)
@@ -402,11 +524,31 @@ class _SessionRunPageState extends State<SessionRunPage> {
                                 Text('${i + 1}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: T.faint)),
                                 const SizedBox(width: 12),
                                 Expanded(child: Text(_steps[i].title, style: const TextStyle(fontSize: 13, color: T.inkSoft, fontWeight: FontWeight.w500))),
-                                Text('${_steps[i].durationMin} min', style: const TextStyle(fontSize: 11.5, color: T.muted)),
+                                InkWell(
+                                  onTap: () => _editDuration(_steps[i]),
+                                  borderRadius: BorderRadius.circular(6),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                                    child: Row(
+                                      children: [
+                                        Text('${_steps[i].durationMin} min', style: const TextStyle(fontSize: 11.5, color: T.muted)),
+                                        const SizedBox(width: 4),
+                                        const Icon(Icons.edit_outlined, size: 13, color: T.faint),
+                                      ],
+                                    ),
+                                  ),
+                                ),
                                 if (_steps[i].endedAt != null) ...[
                                   const SizedBox(width: 8),
                                   const Icon(Icons.check_circle, size: 16, color: T.green),
                                 ],
+                                const SizedBox(width: 6),
+                                IconButton(
+                                  tooltip: 'Preview this step as a student',
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed: () => _previewStep(i),
+                                  icon: const Icon(Icons.visibility_outlined, size: 17, color: T.indigo),
+                                ),
                               ],
                             ),
                           ),

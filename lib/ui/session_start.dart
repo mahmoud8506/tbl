@@ -28,6 +28,7 @@ class _SessionStartPageState extends State<SessionStartPage> {
   int _questions = 0;
   List<TblMaterial> _materials = const [];
   List<Question> _questionsForSheet = const [];
+  Set<int> _prepared = {};
   List<Student> _attendees = const [];
   List<Student> _courseStudents = const [];
   bool _loading = true;
@@ -52,6 +53,7 @@ class _SessionStartPageState extends State<SessionStartPage> {
       final questions = await Db.count('SELECT COUNT(*) FROM session_questions WHERE session_id = ?', [widget.sessionId]);
       final materials = await Db.sessionMaterials(widget.sessionId);
       final attendees = await Db.attendeeStudents(widget.sessionId);
+      final prepared = await Db.prepared(widget.sessionId);
       final sheetQuestions = await Db.sessionQuestions(widget.sessionId);
       final roster = await Db.courseStudents(session.courseId);
       if (!mounted) return;
@@ -63,6 +65,7 @@ class _SessionStartPageState extends State<SessionStartPage> {
         _questions = questions;
         _materials = materials;
         _attendees = attendees;
+        _prepared = prepared;
         _questionsForSheet = sheetQuestions;
         _courseStudents = roster;
         _loading = false;
@@ -319,6 +322,7 @@ class _SessionStartPageState extends State<SessionStartPage> {
                           Pill('$_students checked in', color: T.green, bg: T.greenSoft, icon: Icons.how_to_reg_outlined),
                           Pill('$_teams teams', color: T.indigo, bg: T.indigoSoft, icon: Icons.diversity_3_outlined),
                           Pill('$_questions questions', color: T.teal, bg: T.tealSoft, icon: Icons.quiz_outlined),
+                          Pill('${_prepared.length} prepared', color: T.indigo, bg: T.indigoSoft, icon: Icons.menu_book_outlined),
                           Pill('$_totalMinutes minutes', color: T.amber, bg: T.amberSoft, icon: Icons.timer_outlined),
                         ],
                       ),
@@ -389,6 +393,41 @@ class _SessionStartPageState extends State<SessionStartPage> {
                       if (_steps.isEmpty) const Text('This session has no steps yet.', style: TextStyle(fontSize: 12.5, color: T.muted)),
                     ],
                   ),
+                ),
+                const SizedBox(height: 16),
+                AppCard(
+                  title: 'Pre-class preparation',
+                  subtitle: 'Who came ready. Tick as they arrive, or leave it for the iRAT to show.',
+                  child: _courseStudents.isEmpty
+                      ? const EmptyState(icon: Icons.menu_book_outlined, title: 'No students yet', text: 'Add students to the course first.')
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (final st in _courseStudents)
+                              InkWell(
+                                onTap: () async {
+                                  final on = !_prepared.contains(st.id);
+                                  await Db.setPrepared(widget.sessionId, st.id, on);
+                                  await _load();
+                                },
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 4),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        _prepared.contains(st.id) ? Icons.check_circle : Icons.radio_button_unchecked,
+                                        size: 18,
+                                        color: _prepared.contains(st.id) ? T.green : T.faint,
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(child: Text(st.name, style: const TextStyle(fontSize: 12.8, color: T.inkSoft))),
+                                      Text(st.number, style: const TextStyle(fontSize: 11.5, color: T.muted)),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
                 ),
                 const SizedBox(height: 16),
                 AppCard(

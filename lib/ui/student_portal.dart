@@ -144,7 +144,12 @@ class _StudentJoinPageState extends State<StudentJoinPage> {
 class StudentHomePage extends StatefulWidget {
   final int sessionId;
   final Student student;
-  const StudentHomePage({super.key, required this.sessionId, required this.student});
+
+  /// Opened from the teacher side: shows the same screens a student sees, for
+  /// any step, and never writes an answer.
+  final bool preview;
+  final int? previewStep;
+  const StudentHomePage({super.key, required this.sessionId, required this.student, this.preview = false, this.previewStep});
 
   @override
   State<StudentHomePage> createState() => _StudentHomePageState();
@@ -157,6 +162,7 @@ class _StudentHomePageState extends State<StudentHomePage> {
   Map<int, String> _answers = {};
   Map<int, ({String answer, String by})> _teamAnswers = {};
   List<Student> _teammates = const [];
+  bool _showIntro = false;
   Team? _team;
   bool _loading = true;
   String? _err;
@@ -221,11 +227,12 @@ class _StudentHomePageState extends State<StudentHomePage> {
 
   SessionStep? get _current {
     if (_steps.isEmpty) return null;
-    final i = (_session?.currentStep ?? 0).clamp(0, _steps.length - 1);
+    final i = (widget.previewStep ?? _session?.currentStep ?? 0).clamp(0, _steps.length - 1);
     return _steps[i];
   }
 
   Future<void> _submit(Question q, String answer) async {
+    if (widget.preview) return;
     final step = _current;
     if (step == null || answer.trim().isEmpty) return;
     final options = await Db.options(q.id);
@@ -300,8 +307,18 @@ class _StudentHomePageState extends State<StudentHomePage> {
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
-        title: Text('${widget.student.name} · ${_team?.name ?? 'team pending'}', style: const TextStyle(color: T.ink, fontSize: 14.5, fontWeight: FontWeight.w600)),
+        title: Text(
+          widget.preview
+              ? 'Preview · ${widget.student.name} · ${_team?.name ?? 'no team'}'
+              : '${widget.student.name} · ${_team?.name ?? 'team pending'}',
+          style: const TextStyle(color: T.ink, fontSize: 14.5, fontWeight: FontWeight.w600),
+        ),
         actions: [
+          IconButton(
+            tooltip: 'How this course works',
+            onPressed: () => setState(() => _showIntro = true),
+            icon: const Icon(Icons.info_outline, size: 19, color: T.muted),
+          ),
           Padding(
             padding: const EdgeInsets.only(right: 14),
             child: Center(child: Pill(step?.title ?? 'Waiting', color: T.indigo, bg: T.indigoSoft)),
@@ -316,6 +333,56 @@ class _StudentHomePageState extends State<StudentHomePage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (widget.preview)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 14),
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(color: T.amberSoft, borderRadius: BorderRadius.circular(10)),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.visibility_outlined, size: 18, color: T.amber),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'Preview of ${step?.title ?? 'the session'} as ${widget.student.name} sees it. Answers are not saved.',
+                              style: const TextStyle(fontSize: 12, color: T.inkSoft),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                if (_showIntro)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 14),
+                    child: AppCard(
+                      title: 'How this course works',
+                      subtitle: 'Team-based learning, in four lines',
+                      trailing: TextButton(
+                        onPressed: () async {
+                          await Db.setMeta('intro_seen_${widget.student.id}', DateTime.now().toIso8601String());
+                          if (mounted) setState(() => _showIntro = false);
+                        },
+                        child: const Text('Got it'),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: const [
+                          Text('1. Read the material before the session. It is on the session page.', style: TextStyle(fontSize: 12.5, color: T.inkSoft)),
+                          SizedBox(height: 6),
+                          Text('2. iRAT: you answer the readiness questions on your own. It counts for your own mark.', style: TextStyle(fontSize: 12.5, color: T.inkSoft)),
+                          SizedBox(height: 6),
+                          Text('3. tRAT: the same questions, answered once per team. Everyone on the team sees the answer and who submitted it.', style: TextStyle(fontSize: 12.5, color: T.inkSoft)),
+                          SizedBox(height: 6),
+                          Text('4. Application: your team solves a problem and reports its choice. Then you rate how each teammate contributed.', style: TextStyle(fontSize: 12.5, color: T.inkSoft)),
+                          SizedBox(height: 8),
+                          Text('Your teacher sees the answers and the peer ratings; the ratings are there so free-riders do not go unnoticed.',
+                              style: TextStyle(fontSize: 11.5, color: T.muted)),
+                        ],
+                      ),
+                    ),
+                  ),
                 // Every student sees which team they are in, on every step.
                 Padding(
                   padding: const EdgeInsets.only(bottom: 14),

@@ -214,6 +214,13 @@ class Db {
       link TEXT,
       created_at TEXT NOT NULL
     )''',
+    '''CREATE TABLE IF NOT EXISTS preparation(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+      student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+      prepared_at TEXT NOT NULL,
+      UNIQUE(session_id, student_id)
+    )''',
     '''CREATE TABLE IF NOT EXISTS session_materials(
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
@@ -383,6 +390,7 @@ class Db {
     'CREATE INDEX IF NOT EXISTS idx_teams_session ON teams(session_id)',
     'CREATE INDEX IF NOT EXISTS idx_team_members ON team_members(team_id, student_id)',
     'CREATE INDEX IF NOT EXISTS idx_attendance_session ON attendance(session_id, student_id)',
+    'CREATE INDEX IF NOT EXISTS idx_preparation_session ON preparation(session_id, student_id)',
     'CREATE INDEX IF NOT EXISTS idx_responses_session ON responses(session_id, phase, student_id)',
     'CREATE INDEX IF NOT EXISTS idx_team_responses_session ON team_responses(session_id, phase, team_id)',
     'CREATE INDEX IF NOT EXISTS idx_peer_session ON peer_ratings(session_id, ratee_id)',
@@ -710,6 +718,31 @@ class Db {
       }
     }
     return out;
+  }
+
+  /// Who marked themselves prepared before the session.
+  static Future<Set<int>> prepared(int sessionId) async {
+    final rows = await q('SELECT student_id FROM preparation WHERE session_id = ?', [sessionId]);
+    return {for (final r in rows) r['student_id'] as int};
+  }
+
+  static Future<void> setPrepared(int sessionId, int studentId, bool prepared) async {
+    if (prepared) {
+      await exec('INSERT OR IGNORE INTO preparation(session_id, student_id, prepared_at) VALUES(?,?,?)',
+          [sessionId, studentId, DateTime.now().toIso8601String()]);
+    } else {
+      await exec('DELETE FROM preparation WHERE session_id = ? AND student_id = ?', [sessionId, studentId]);
+    }
+  }
+
+  /// A small key/value store for app-level flags.
+  static Future<String?> meta(String key) async {
+    final rows = await q('SELECT value FROM app_meta WHERE key = ?', [key]);
+    return rows.isEmpty ? null : rows.first['value'] as String?;
+  }
+
+  static Future<void> setMeta(String key, String value) async {
+    await exec('INSERT OR REPLACE INTO app_meta(key, value) VALUES(?, ?)', [key, value]);
   }
 
   /// The students checked in to a session, by name.
