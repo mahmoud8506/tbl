@@ -39,9 +39,9 @@ Uint8List buildAnswerSheets({
   final cellH = (pageH - margin * 2 - gap * 2) / 3;
 
   // How many question rows fit in one cell.
-  const headerSpace = 80.0;
-  const rowH = 13.0;
-  final perSheet = max(1, ((cellH - headerSpace) / rowH).floor());
+  const headerSpace = 78.0;
+  const minRowH = 12.0; // the tightest a row may get before it continues on another sheet
+  final perSheet = max(1, ((cellH - headerSpace) / minRowH).floor());
 
   final slots = <({SheetStudent st, List<SheetQuestion> qs, int part, int parts, int offset})>[];
   for (final st in students) {
@@ -62,7 +62,7 @@ Uint8List buildAnswerSheets({
     final row = slot ~/ 2;
     final x = margin + col * (cellW + gap);
     final top = pageH - margin - row * (cellH + gap);
-    _drawSheet(doc, slots[i], x, top, cellW, cellH, courseCode, sessionTitle, date, rowH);
+    _drawSheet(doc, slots[i], x, top, cellW, cellH, courseCode, sessionTitle, date);
   }
   return doc.build();
 }
@@ -77,7 +77,6 @@ void _drawSheet(
   String courseCode,
   String sessionTitle,
   String date,
-  double rowH,
 ) {
   final st = slot.st;
   doc.rectAt(x, top - h, w, h);
@@ -96,8 +95,13 @@ void _drawSheet(
   doc.lineAt(left, y, right, y, gray: 0.7);
   y -= 11;
 
-  const bubbleR = 2.8;
-  const bubbleStep = 9.0;
+  // Spread the rows over the rest of the sheet: a short session gets roomy rows
+  // and bigger bubbles, a long one tightens up rather than spilling.
+  final rows = slot.qs.isEmpty ? 1 : slot.qs.length;
+  final bottomPad = 16.0;
+  final rowH = ((y - (top - h + bottomPad)) / rows).clamp(12.0, 30.0);
+  final bubbleR = (rowH * 0.24).clamp(2.6, 4.2);
+  final bubbleStep = (bubbleR * 3.4).clamp(8.0, 13.0);
   final meX = left + 16;
   final teamX = left + 16 + 5 * bubbleStep + 14;
   doc.textAt(left, y, 'Q', size: 6.5, bold: true);
@@ -120,8 +124,9 @@ void _drawSheet(
         doc.circleAt(cx, y + 2, bubbleR);
         doc.circleAt(teamX + o * bubbleStep + 3, y + 2, bubbleR);
         if (o < letters.length) {
-          doc.textAt(cx - 1.5, y - 5.6, letters[o], size: 5);
-          doc.textAt(teamX + o * bubbleStep + 1.5, y - 5.6, letters[o], size: 5);
+          final letterSize = (bubbleR * 1.8).clamp(4.5, 7.0);
+          doc.textAt(cx - letterSize * 0.3, y - bubbleR - letterSize - 0.6, letters[o], size: letterSize);
+          doc.textAt(teamX + o * bubbleStep + 5 - letterSize * 0.3, y - bubbleR - letterSize - 0.6, letters[o], size: letterSize);
         }
       }
     }
