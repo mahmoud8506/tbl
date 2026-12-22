@@ -62,6 +62,10 @@ class Db {
       label = path;
     }
     final b = SqfliteBackend(db, label);
+    // Repair a file left half-created by an interrupted first run, then seed.
+    // Every statement is CREATE TABLE IF NOT EXISTS, so this is a no-op on a
+    // healthy database.
+    await _createTablesOn(b);
     // Seeding runs after the database is open. Doing ~150 inserts inside
     // onCreate keeps the open transaction busy and is what made the phone sit
     // on the loading spinner.
