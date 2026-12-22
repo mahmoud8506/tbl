@@ -30,6 +30,7 @@ class _ResultsPageState extends State<ResultsPage> {
   Map<int, double> _questionIrat = {};
   Map<int, double> _questionTrat = {};
   Map<int, ItemStat> _items = {};
+  List<Map<String, Object?>> _reports = const [];
   bool _loading = true;
   String? _err;
 
@@ -83,9 +84,11 @@ class _ResultsPageState extends State<ResultsPage> {
         [session.id, 'trat'],
       );
       final items = await itemAnalysis(session.id, questions, students);
+      final reports = await Db.q('SELECT kind, name, created_at FROM session_reports WHERE session_id = ? ORDER BY created_at DESC, id DESC', [session.id]);
       if (!mounted) return;
       setState(() {
         _items = items;
+        _reports = reports;
         _sessions = sessions;
         _session = session;
         _questions = questions;
@@ -193,6 +196,9 @@ class _ResultsPageState extends State<ResultsPage> {
       XlsxSheet('Team answers', teamAnswerSheet),
     ]);
     final where = await saveBytes('TBL-session-${s.date}.xlsx', bytes);
+    await Db.exec('INSERT INTO session_reports(session_id, kind, name, created_at) VALUES(?,?,?,?)',
+        [s.id, 'excel', 'TBL-session-${s.date}.xlsx', DateTime.now().toIso8601String()]);
+    await _load();
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Session report saved to $where')));
   }
@@ -311,6 +317,9 @@ class _ResultsPageState extends State<ResultsPage> {
     );
     final where = await saveBytes('TBL-report-${s.date}.pptx', bytes,
         mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation');
+    await Db.exec('INSERT INTO session_reports(session_id, kind, name, created_at) VALUES(?,?,?,?)',
+        [s.id, 'report', 'TBL-report-${s.date}.pptx', DateTime.now().toIso8601String()]);
+    await _load();
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Report deck saved to $where')));
   }
@@ -440,8 +449,60 @@ class _ResultsPageState extends State<ResultsPage> {
             ],
           ),
         ),
+        const SizedBox(height: 16),
+        AppCard(
+          title: 'Reports',
+          subtitle: _reports.isEmpty
+              ? 'Every report you generate for this session is listed here'
+              : '${_reports.length} generated · regenerate one at any time from the current data',
+          child: _reports.isEmpty
+              ? const EmptyState(
+                  icon: Icons.folder_open_outlined,
+                  title: 'No reports yet',
+                  text: 'Use Session Excel or Report PPTX above; each one is recorded here.',
+                )
+              : Column(
+                  children: [
+                    for (final r in _reports)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 5),
+                        child: Row(
+                          children: [
+                            Icon((r['kind'] as String?) == 'report' ? Icons.slideshow_outlined : Icons.grid_on_outlined,
+                                size: 16, color: T.indigo),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text((r['name'] as String?) ?? '', style: const TextStyle(fontSize: 12.5, color: T.ink, fontWeight: FontWeight.w600)),
+                                  Text(_when((r['created_at'] as String?) ?? ''),
+                                      style: const TextStyle(fontSize: 11, color: T.muted)),
+                                ],
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: (r['kind'] as String?) == 'report' ? _exportDeck : _export,
+                              child: const Text('Regenerate'),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+        ),
       ],
     );
+  }
+
+  /// "23 Dec 2026, 1:04 AM" from the stored ISO time, without a package.
+  String _when(String iso) {
+    final d = DateTime.tryParse(iso)?.toLocal();
+    if (d == null) return iso;
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
+    final ampm = d.hour < 12 ? 'AM' : 'PM';
+    return '${d.day} ${months[d.month - 1]} ${d.year}, $h:${d.minute.toString().padLeft(2, '0')} $ampm';
   }
 }
 

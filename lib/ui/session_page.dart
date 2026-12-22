@@ -46,6 +46,17 @@ class _SessionsPageState extends State<SessionsPage> {
     }
   }
 
+  Widget _summaryRow(String label, String value) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(width: 130, child: Text(label, style: const TextStyle(fontSize: 12, color: T.muted))),
+            Expanded(child: Text(value, style: const TextStyle(fontSize: 12.5, color: T.ink, fontWeight: FontWeight.w600))),
+          ],
+        ),
+      );
+
   Future<void> _newSession([Module? preset]) async {
     final title = TextEditingController();
     final code = TextEditingController(text: (widget.course?.code ?? 'TBL').replaceAll(' ', '').toUpperCase());
@@ -96,11 +107,45 @@ class _SessionsPageState extends State<SessionsPage> {
     );
     if (ok != true || widget.course == null) return;
     final module = _modules.where((m) => m.id == moduleId).firstOrNull;
+    final finalTitle = title.text.trim().isEmpty ? 'TBL session${module == null ? '' : ' — ${module.title}'}' : title.text.trim();
+    final finalCode = code.text.trim().isEmpty ? 'TBL' : code.text.trim().toUpperCase();
+    // A last look before anything is written, so a wrong module or code is
+    // caught here rather than after the session exists.
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Create this session?'),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _summaryRow('Course', widget.course!.code),
+              _summaryRow('Module', module?.title ?? 'No module'),
+              _summaryRow('Session', finalTitle),
+              _summaryRow('Attendance code', finalCode),
+              _summaryRow('Steps', '6 steps · 75 minutes'),
+              const SizedBox(height: 10),
+              const Text(
+                'The session starts as planned. Teams, questions and material are added after it is created.',
+                style: TextStyle(fontSize: 11.5, color: T.muted),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Back')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Create session')),
+        ],
+      ),
+    );
+    if (confirm != true) return;
     await Db.createSession(
       courseId: widget.course!.id,
       moduleId: moduleId,
-      title: title.text.trim().isEmpty ? 'TBL session${module == null ? '' : ' — ${module.title}'}' : title.text.trim(),
-      code: code.text.trim().isEmpty ? 'TBL' : code.text.trim().toUpperCase(),
+      title: finalTitle,
+      code: finalCode,
     );
     await _load();
   }

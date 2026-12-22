@@ -377,6 +377,13 @@ class Db {
       place TEXT,
       university TEXT
     )''',
+    '''CREATE TABLE IF NOT EXISTS session_reports(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL,
+      name TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    )''',
     '''CREATE TABLE IF NOT EXISTS app_meta(
       key TEXT PRIMARY KEY,
       value TEXT
@@ -400,6 +407,7 @@ class Db {
     'CREATE INDEX IF NOT EXISTS idx_team_responses_session ON team_responses(session_id, phase, team_id)',
     'CREATE INDEX IF NOT EXISTS idx_peer_session ON peer_ratings(session_id, ratee_id)',
     'CREATE INDEX IF NOT EXISTS idx_schedule_course ON schedule_items(course_id)',
+    'CREATE INDEX IF NOT EXISTS idx_reports_session ON session_reports(session_id, created_at)',
   ];
 
   // ---------------------------------------------------------------- queries
