@@ -41,7 +41,26 @@ class _QuestionBankPageState extends State<QuestionBankPage> {
   @override
   void initState() {
     super.initState();
-    _load();
+    _load().then((_) {
+      // ?role=teacher&page=6&new=1 opens the editor straight away.
+      if (Uri.base.queryParameters['new'] == '1' && mounted && widget.course != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _openEditor(null));
+      }
+    });
+  }
+
+  Future<void> _openEditor(Question? question) async {
+    final c = widget.course;
+    if (c == null) return;
+    await Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => QuestionEditorPage(
+        courseId: c.id,
+        moduleId: question?.moduleId ?? _moduleFilter ?? (_modules.isEmpty ? null : _modules.first.id),
+        modules: _modules,
+        question: question,
+      ),
+    ));
+    await _load();
   }
 
   Future<void> _load() async {
@@ -214,7 +233,7 @@ class _QuestionBankPageState extends State<QuestionBankPage> {
             OutlinedButton.icon(onPressed: _exportAll, icon: const Icon(Icons.download_outlined, size: 17), label: const Text('Export')),
             const SizedBox(width: 8),
             FilledButton.icon(
-              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => QuestionEditorPage(courseId: c.id, moduleId: _moduleFilter ?? (_modules.isEmpty ? null : _modules.first.id), modules: _modules))).then((_) => _load()),
+              onPressed: () => _openEditor(null),
               icon: const Icon(Icons.add, size: 18),
               label: const Text('New question'),
             ),
@@ -257,13 +276,7 @@ class _QuestionBankPageState extends State<QuestionBankPage> {
                 ],
               ),
               const SizedBox(height: 12),
-              for (final q in filtered) _QuestionRow(question: q, children: _questions.where((e) => e.parentId == q.id).toList(), onTap: () async {
-                final modules = _modules;
-                await Navigator.of(context).push(MaterialPageRoute(
-                  builder: (_) => QuestionEditorPage(courseId: c.id, moduleId: q.moduleId, modules: modules, question: q),
-                ));
-                await _load();
-              }),
+              for (final q in filtered) _QuestionRow(question: q, children: _questions.where((e) => e.parentId == q.id).toList(), onTap: () => _openEditor(q)),
               if (filtered.isEmpty) const EmptyState(icon: Icons.quiz_outlined, title: 'No questions here', text: 'Add a question or import the Excel template.'),
             ],
           ),
