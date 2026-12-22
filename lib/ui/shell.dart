@@ -24,6 +24,7 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   late int _index = widget.initialIndex.clamp(0, 8);
+  bool _ready = false;
   List<Course> _courses = const [];
   Course? _course;
 
@@ -51,6 +52,7 @@ class _AppShellState extends State<AppShell> {
     setState(() {
       _courses = courses;
       _course = courses.isEmpty ? null : (_course ?? courses.first);
+      _ready = true;
     });
   }
 
@@ -180,7 +182,9 @@ class _AppShellState extends State<AppShell> {
             child: SafeArea(
               child: SingleChildScrollView(
                 padding: EdgeInsets.symmetric(horizontal: wide ? 28 : 16, vertical: 22),
-                child: _page(),
+                child: _ready
+                    ? _page()
+                    : const Padding(padding: EdgeInsets.only(top: 80), child: Center(child: CircularProgressIndicator())),
               ),
             ),
           ),
