@@ -204,31 +204,60 @@ class _StudentsPageState extends State<StudentsPage> {
             padding: const EdgeInsets.fromLTRB(10, 10, 10, 14),
             child: Column(
               children: [
-                for (final s in _students)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 6),
+                if (_students.isNotEmpty)
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(6, 6, 6, 8),
+                    decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Color(0xFFE9EAF1)))),
                     child: Row(
-                      children: [
-                        Checkbox(
-                          value: _attended.contains(s.id),
-                          onChanged: _session == null ? null : (v) => _toggle(s.id, v ?? false),
-                          activeColor: T.indigo,
-                        ),
-                        Avatar(s.initials, color: s.gender == 'F' ? const Color(0xFFDB2777) : T.indigo, size: 32),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(s.name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: T.ink)),
-                              Text('${s.number} · ${s.gender == 'F' ? 'Female' : 'Male'}', style: const TextStyle(fontSize: 11.5, color: T.faint)),
-                            ],
-                          ),
-                        ),
-                        IconButton(onPressed: () => _editStudent(s), icon: const Icon(Icons.edit_outlined, size: 17, color: T.faint)),
+                      children: const [
+                        SizedBox(width: 44),
+                        Expanded(flex: 4, child: Text('STUDENT', style: TextStyle(fontSize: 10.5, letterSpacing: .6, fontWeight: FontWeight.w700, color: T.faint))),
+                        Expanded(flex: 2, child: Text('NUMBER', style: TextStyle(fontSize: 10.5, letterSpacing: .6, fontWeight: FontWeight.w700, color: T.faint))),
+                        SizedBox(width: 64, child: Text('SEX', style: TextStyle(fontSize: 10.5, letterSpacing: .6, fontWeight: FontWeight.w700, color: T.faint))),
+                        SizedBox(width: 40),
                       ],
                     ),
                   ),
+                for (var i = 0; i < _students.length; i++)
+                  Builder(builder: (context) {
+                    final s = _students[i];
+                    final inTeam = _attended.contains(s.id);
+                    return Container(
+                      decoration: BoxDecoration(
+                        color: i.isOdd ? const Color(0xFFFAFBFD) : Colors.white,
+                        border: const Border(bottom: BorderSide(color: Color(0xFFF1F2F7))),
+                      ),
+                      padding: const EdgeInsets.fromLTRB(6, 7, 6, 7),
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            width: 44,
+                            child: Checkbox(
+                              value: inTeam,
+                              onChanged: _session == null ? null : (v) => _toggle(s.id, v ?? false),
+                              activeColor: T.indigo,
+                            ),
+                          ),
+                          Expanded(
+                            flex: 4,
+                            child: Row(
+                              children: [
+                                Avatar(s.initials, color: s.gender == 'F' ? const Color(0xFFDB2777) : T.indigo, size: 28),
+                                const SizedBox(width: 10),
+                                Expanded(child: Text(s.name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: T.ink), overflow: TextOverflow.ellipsis)),
+                              ],
+                            ),
+                          ),
+                          Expanded(flex: 2, child: Text(s.number, style: const TextStyle(fontSize: 12, color: T.muted))),
+                          SizedBox(width: 64, child: Text(s.gender == 'F' ? 'Female' : 'Male', style: const TextStyle(fontSize: 12, color: T.muted))),
+                          SizedBox(
+                            width: 40,
+                            child: IconButton(padding: EdgeInsets.zero, constraints: const BoxConstraints(), onPressed: () => _editStudent(s), icon: const Icon(Icons.edit_outlined, size: 16, color: T.faint)),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
                 if (_students.isEmpty) const EmptyState(icon: Icons.groups_2_outlined, title: 'No students', text: 'Add them one by one or paste the class list.'),
               ],
             ),

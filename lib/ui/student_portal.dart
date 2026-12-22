@@ -467,6 +467,7 @@ class _StudentHomePageState extends State<StudentHomePage> {
                       padding: const EdgeInsets.only(bottom: 14),
                       child: AnswerCard(
                         index: i + 1,
+                        total: _questions.length,
                         question: _questions[i],
                         answer: step.kind == 'trat' ? _teamAnswers[_questions[i].id]?.answer : _answers[_questions[i].id],
                         lockedBy: step.kind == 'trat' ? _teamAnswers[_questions[i].id]?.by : null,
@@ -486,6 +487,7 @@ class _StudentHomePageState extends State<StudentHomePage> {
 /// One question with the right input for its type.
 class AnswerCard extends StatefulWidget {
   final int index;
+  final int total;
   final Question question;
   final String? answer;
   final String? lockedBy;
@@ -494,6 +496,7 @@ class AnswerCard extends StatefulWidget {
   const AnswerCard({
     super.key,
     required this.index,
+    required this.total,
     required this.question,
     required this.onSubmit,
     this.answer,
@@ -548,12 +551,14 @@ class _AnswerCardState extends State<AnswerCard> {
         return Column(
           children: [
             for (final o in opts)
-              RadioListTile<String>(
-                value: o.label,
-                groupValue: _value,
-                onChanged: (v) => setState(() => _value = v ?? ''),
-                dense: true,
-                title: Text('${o.label}. ${o.text}', style: const TextStyle(fontSize: 13)),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: OptionRow(
+                  letter: o.label,
+                  text: o.text,
+                  selected: _value == o.label,
+                  onTap: () => setState(() => _value = o.label),
+                ),
               ),
           ],
         );
@@ -562,19 +567,23 @@ class _AnswerCardState extends State<AnswerCard> {
         return Column(
           children: [
             for (final o in _options)
-              CheckboxListTile(
-                value: selected.contains(o.label),
-                onChanged: (v) => setState(() {
-                  if (v == true) {
-                    selected.add(o.label);
-                  } else {
-                    selected.remove(o.label);
-                  }
-                  final ordered = selected.toList()..sort();
-                  _value = ordered.join(',');
-                }),
-                dense: true,
-                title: Text('${o.label}. ${o.text}', style: const TextStyle(fontSize: 13)),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: OptionRow(
+                  letter: o.label,
+                  text: o.text,
+                  selected: selected.contains(o.label),
+                  multi: true,
+                  onTap: () => setState(() {
+                    if (selected.contains(o.label)) {
+                      selected.remove(o.label);
+                    } else {
+                      selected.add(o.label);
+                    }
+                    final ordered = selected.toList()..sort();
+                    _value = ordered.join(',');
+                  }),
+                ),
               ),
           ],
         );
@@ -688,11 +697,30 @@ class _AnswerCardState extends State<AnswerCard> {
   Widget build(BuildContext context) {
     final q = widget.question;
     return AppCard(
-      title: 'Q${widget.index} · ${questionTypesLabel(q.type)}',
-      subtitle: q.stem,
+      padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
+      headerPadding: const EdgeInsets.fromLTRB(18, 16, 18, 0),
+      title: 'Question ${widget.index} of ${widget.total}',
+      subtitle: widget.teamMode ? 'Answer once for the team' : questionTypesLabel(q.type),
+      trailing: Pill(questionTypesLabel(q.type), color: T.indigo, bg: T.indigoSoft),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              value: widget.total == 0 ? 0 : widget.index / widget.total,
+              minHeight: 5,
+              backgroundColor: const Color(0xFFEDEEF4),
+              valueColor: const AlwaysStoppedAnimation<Color>(T.indigo),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text(q.stem, style: const TextStyle(fontSize: 15.5, height: 1.45, fontWeight: FontWeight.w600, color: T.ink)),
+          if (q.image.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.network(q.image, height: 180, fit: BoxFit.contain)),
+          ],
+          const SizedBox(height: 16),
           IgnorePointer(
             ignoring: widget.lockedBy != null,
             child: Opacity(opacity: widget.lockedBy != null ? 0.75 : 1, child: _body()),
@@ -738,3 +766,49 @@ String questionTypesLabel(String type) => const {
       'case': 'Case',
     }[type] ??
     type;
+
+
+/// One answer option, drawn the way a paper test is laid out: a letter chip and
+/// the text in a bordered row that lights up when picked.
+class OptionRow extends StatelessWidget {
+  final String letter;
+  final String text;
+  final bool selected;
+  final bool multi;
+  final VoidCallback onTap;
+  const OptionRow({super.key, required this.letter, required this.text, required this.selected, required this.onTap, this.multi = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final border = selected ? T.indigo : const Color(0xFFE3E5EE);
+    return Material(
+      color: selected ? T.indigoSoft : Colors.white,
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          decoration: BoxDecoration(border: Border.all(color: border, width: selected ? 1.6 : 1), borderRadius: BorderRadius.circular(10)),
+          child: Row(
+            children: [
+              Container(
+                width: 26,
+                height: 26,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: selected ? T.indigo : const Color(0xFFF1F2F6),
+                  borderRadius: BorderRadius.circular(multi ? 6 : 13),
+                ),
+                child: Text(letter, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: selected ? Colors.white : T.muted)),
+              ),
+              const SizedBox(width: 12),
+              Expanded(child: Text(text, style: TextStyle(fontSize: 13.5, height: 1.35, color: selected ? T.ink : T.inkSoft, fontWeight: selected ? FontWeight.w600 : FontWeight.w400))),
+              if (selected) Icon(multi ? Icons.check_circle : Icons.radio_button_checked, size: 18, color: T.indigo),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
