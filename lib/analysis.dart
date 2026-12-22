@@ -57,6 +57,13 @@ Future<Map<int, ItemStat>> _analyse(int sessionId, List<Question> questions, Lis
   final top = ranked.take(third).toSet();
   final bottom = ranked.skip(math.max(0, ranked.length - third)).toSet();
 
+  // The correct option is stored on the options, not on the question.
+  final keyRows = await Db.q('SELECT question_id, label FROM question_options WHERE is_correct = 1');
+  final keys = <int, List<String>>{};
+  for (final r in keyRows) {
+    keys.putIfAbsent(r['question_id'] as int, () => []).add((r['label'] as String).toUpperCase());
+  }
+
   final byQuestion = <int, List<Map<String, Object?>>>{};
   for (final r in rows) {
     byQuestion.putIfAbsent(r['question_id'] as int, () => []).add(r);
@@ -84,7 +91,7 @@ Future<Map<int, ItemStat>> _analyse(int sessionId, List<Question> questions, Lis
       difficulty: difficulty,
       discrimination: topMean - bottomMean,
       picked: picked,
-      key: q.answer,
+      key: (keys[q.id] ?? const []).join(',') == '' ? q.answer : (keys[q.id]!).join(','),
     );
   }
   return out;

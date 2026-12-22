@@ -7,6 +7,7 @@ import '../models.dart';
 import '../theme.dart';
 import 'session_start.dart';
 import 'student_portal.dart';
+import 'monitor_page.dart';
 import 'widgets.dart';
 
 class SessionsPage extends StatefulWidget {
@@ -454,6 +455,17 @@ class _SessionRunPageState extends State<SessionRunPage> {
         leading: IconButton(icon: const Icon(Icons.arrow_back, color: T.ink), onPressed: () => Navigator.pop(context)),
         title: Text(_session?.title ?? 'Session', style: const TextStyle(color: T.ink, fontSize: 15.5, fontWeight: FontWeight.w600)),
         actions: [
+          if (_session != null)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: TextButton.icon(
+                onPressed: () => Navigator.of(context)
+                    .push(MaterialPageRoute(builder: (_) => MonitorPage(sessionId: widget.sessionId)))
+                    .then((_) => _load()),
+                icon: const Icon(Icons.insights_outlined, size: 17),
+                label: const Text('Monitor'),
+              ),
+            ),
           if (_session != null) Padding(padding: const EdgeInsets.only(right: 16), child: Center(child: Pill.status(_session!.status))),
         ],
       ),
