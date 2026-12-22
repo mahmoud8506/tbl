@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../db.dart';
 import '../models.dart';
 import '../theme.dart';
+import 'session_start.dart';
 import 'widgets.dart';
 
 class CoursesPage extends StatefulWidget {
@@ -18,6 +19,7 @@ class _CoursesPageState extends State<CoursesPage> {
   List<Course> _courses = const [];
   List<Module> _modules = const [];
   Map<int, List<TblMaterial>> _materials = {};
+  Map<int, int> _sessionCounts = {};
   Map<int, int> _moduleCounts = {};
   bool _loading = true;
   String? _err;
@@ -35,17 +37,113 @@ class _CoursesPageState extends State<CoursesPage> {
       // Two queries for the whole course instead of two per module.
       final materials = await Db.materialsFor(modules.map((m) => m.id));
       final counts = await Db.moduleStudentCounts();
+      final sessions = await Db.sessionCountsByModule();
       if (!mounted) return;
       setState(() {
         _courses = courses;
         _modules = modules;
         _materials = materials;
         _moduleCounts = counts;
+        _sessionCounts = sessions;
         _loading = false;
       });
     } catch (e) {
       if (mounted) setState(() { _err = '$e'; _loading = false; });
     }
+  }
+
+  /// Sessions that belong to one module: a module holds as many as the teacher
+  /// runs for it, and the card shows how many.
+  Future<void> _moduleSessions(Module m) async {
+    var list = await Db.sessionsForModule(m.id);
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSt) {
+          Future<void> add() async {
+            await Db.createSession(
+              courseId: m.courseId,
+              moduleId: m.id,
+              title: 'Session ${list.length + 1} — ${m.title}',
+              code: (widget.course?.code ?? 'TBL').replaceAll(' ', '').toUpperCase(),
+            );
+            list = await Db.sessionsForModule(m.id);
+            if (ctx.mounted) setSt(() {});
+            await _load();
+          }
+
+          return AlertDialog(
+            title: Text('Sessions · ${m.title}'),
+            content: SizedBox(
+              width: 520,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('${list.length} session${list.length == 1 ? '' : 's'} in this module',
+                      style: const TextStyle(fontSize: 12, color: T.muted)),
+                  const SizedBox(height: 10),
+                  if (list.isEmpty)
+                    const EmptyState(
+                      icon: Icons.play_circle_outline,
+                      title: 'No sessions yet',
+                      text: 'A session runs the readiness tests, the application and the peer step for this module.',
+                    )
+                  else
+                    Flexible(
+                      child: SingleChildScrollView(
+                        child: Column(
+                          children: [
+                            for (final s in list)
+                              Container(
+                                margin: const EdgeInsets.only(bottom: 8),
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFF9FAFD),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(color: T.borderSoft),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(s.title, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: T.ink)),
+                                          Text('${s.date} · code ${s.code}', style: const TextStyle(fontSize: 11.5, color: T.muted)),
+                                        ],
+                                      ),
+                                    ),
+                                    Pill.status(s.status),
+                                    const SizedBox(width: 8),
+                                    TextButton(
+                                      onPressed: () {
+                                        Navigator.pop(ctx);
+                                        Navigator.of(context)
+                                            .push(MaterialPageRoute(builder: (_) => SessionStartPage(sessionId: s.id)))
+                                            .then((_) => _load());
+                                      },
+                                      child: const Text('Open'),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+              FilledButton.icon(onPressed: add, icon: const Icon(Icons.add, size: 16), label: const Text('New session')),
+            ],
+          );
+        },
+      ),
+    );
   }
 
   Future<void> _editCourse([Course? course]) async {
@@ -368,6 +466,11 @@ class _CoursesPageState extends State<CoursesPage> {
                               onPressed: () => _moduleStudents(m),
                               icon: const Icon(Icons.groups_2_outlined, size: 16),
                               label: Text('Students (${_moduleCounts[m.id] ?? 0})'),
+                            ),
+                            TextButton.icon(
+                              onPressed: () => _moduleSessions(m),
+                              icon: const Icon(Icons.play_circle_outline, size: 16),
+                              label: Text('Sessions (${_sessionCounts[m.id] ?? 0})'),
                             ),
                             TextButton.icon(onPressed: () => _addMaterial(m), icon: const Icon(Icons.add, size: 16), label: const Text('Material')),
                           ],

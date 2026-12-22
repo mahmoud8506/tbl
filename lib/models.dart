@@ -76,7 +76,10 @@ class TblSession {
   final String status; // planned | live | done
   final String code;
   final int currentStep;
-  TblSession(this.id, this.courseId, this.title, this.date, this.status, this.code, this.currentStep);
+  /// The module this session belongs to. Null only on rows created before
+  /// modules owned sessions.
+  final int? moduleId;
+  TblSession(this.id, this.courseId, this.title, this.date, this.status, this.code, this.currentStep, [this.moduleId]);
   factory TblSession.from(Map<String, Object?> m) => TblSession(
         m['id'] as int,
         (m['course_id'] as int?) ?? 0,
@@ -85,6 +88,7 @@ class TblSession {
         (m['status'] ?? 'planned') as String,
         (m['attendance_code'] ?? '') as String,
         (m['current_step'] as int?) ?? 0,
+        m['module_id'] as int?,
       );
 }
 

@@ -18,6 +18,7 @@ class SessionsPage extends StatefulWidget {
 
 class _SessionsPageState extends State<SessionsPage> {
   List<TblSession> _sessions = const [];
+  List<Module> _modules = const [];
   bool _loading = true;
   String? _err;
 
@@ -31,9 +32,11 @@ class _SessionsPageState extends State<SessionsPage> {
     try {
       final c = widget.course;
       final list = c == null ? <TblSession>[] : await Db.sessions(courseId: c.id);
+      final modules = c == null ? <Module>[] : await Db.modules(c.id);
       if (!mounted) return;
       setState(() {
         _sessions = list;
+        _modules = modules;
         _loading = false;
       });
     } catch (e) {
@@ -41,65 +44,62 @@ class _SessionsPageState extends State<SessionsPage> {
     }
   }
 
-  Future<void> _newSession() async {
+  Future<void> _newSession([Module? preset]) async {
     final title = TextEditingController();
     final code = TextEditingController(text: (widget.course?.code ?? 'TBL').replaceAll(' ', '').toUpperCase());
+    int? moduleId = preset?.id ?? (_modules.isEmpty ? null : _modules.first.id);
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('New session'),
-        content: SizedBox(
-          width: 420,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(controller: title, decoration: field('Session title')),
-              const SizedBox(height: 12),
-              TextField(controller: code, decoration: field('Attendance code')),
-              const SizedBox(height: 12),
-              const Text('Steps: iRAT 10 min · tRAT 20 min · clarification 10 min · application 25 min · peer evaluation 5 min · wrap-up 5 min',
-                  style: TextStyle(fontSize: 11.5, color: T.muted)),
-            ],
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSt) => AlertDialog(
+          title: const Text('New session'),
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                InputDecorator(
+                  decoration: field('Module'),
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<int?>(
+                      value: moduleId,
+                      isDense: true,
+                      isExpanded: true,
+                      items: [
+                        for (final m in _modules)
+                          DropdownMenuItem<int?>(value: m.id, child: Text(m.title, overflow: TextOverflow.ellipsis)),
+                        const DropdownMenuItem<int?>(value: null, child: Text('No module')),
+                      ],
+                      onChanged: (v) => setSt(() => moduleId = v),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(controller: title, decoration: field('Session title', hint: 'Session 1 — readiness and application')),
+                const SizedBox(height: 12),
+                TextField(controller: code, decoration: field('Attendance code')),
+                const SizedBox(height: 12),
+                const Text('Steps: iRAT 10 min · tRAT 20 min · clarification 10 min · application 25 min · peer evaluation 5 min · wrap-up 5 min',
+                    style: TextStyle(fontSize: 11.5, color: T.muted)),
+              ],
+            ),
           ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Create')),
+          ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Create')),
-        ],
       ),
     );
     if (ok != true || widget.course == null) return;
-    final c = widget.course!;
-    final id = await Db.insert('sessions', {
-      'course_id': c.id,
-      'title': title.text.trim().isEmpty ? 'TBL session' : title.text.trim(),
-      'session_date': Db.today(),
-      'status': 'planned',
-      'attendance_code': code.text.trim().isEmpty ? 'TBL' : code.text.trim().toUpperCase(),
-      'current_step': 0,
-      'created_at': DateTime.now().toIso8601String(),
-    });
-    final steps = <List<Object>>[
-      ['irat', 'iRAT — individual readiness', 10],
-      ['trat', 'tRAT — team readiness', 20],
-      ['clarify', 'Clarification', 10],
-      ['application', 'Application exercise', 25],
-      ['peer', 'Peer evaluation', 5],
-      ['wrap', 'Wrap-up & report', 5],
-    ];
-    for (var i = 0; i < steps.length; i++) {
-      await Db.insert('session_steps', {
-        'session_id': id,
-        'kind': steps[i][0],
-        'title': steps[i][1],
-        'position': i,
-        'duration_min': steps[i][2],
-      });
-    }
-    final questions = await Db.questions(courseId: c.id);
-    for (var i = 0; i < questions.length; i++) {
-      await Db.insert('session_questions', {'session_id': id, 'question_id': questions[i].id, 'position': i, 'phase': 'irat'});
-    }
+    final module = _modules.where((m) => m.id == moduleId).firstOrNull;
+    await Db.createSession(
+      courseId: widget.course!.id,
+      moduleId: moduleId,
+      title: title.text.trim().isEmpty ? 'TBL session${module == null ? '' : ' — ${module.title}'}' : title.text.trim(),
+      code: code.text.trim().isEmpty ? 'TBL' : code.text.trim().toUpperCase(),
+    );
     await _load();
   }
 
@@ -138,7 +138,11 @@ class _SessionsPageState extends State<SessionsPage> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(s.title, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: T.ink)),
-                            Text('${s.date} · code ${s.code}', style: const TextStyle(fontSize: 11.5, color: T.muted)),
+                            Text(
+                              '${_modules.where((m) => m.id == s.moduleId).map((m) => m.title).firstOrNull ?? 'No module'} · ${s.date} · code ${s.code}',
+                              style: const TextStyle(fontSize: 11.5, color: T.muted),
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ],
                         ),
                       ),

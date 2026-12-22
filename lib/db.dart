@@ -99,6 +99,18 @@ class Db {
     for (final sql in schema) {
       await b.execute(sql);
     }
+    // Columns added after the first release. CREATE TABLE IF NOT EXISTS does
+    // not add them to a database that already exists, so they are checked here
+    // and added in place; no data is touched.
+    try {
+      final cols = await b.rawQuery('PRAGMA table_info(sessions)');
+      final has = cols.any((c) => c['name'] == 'module_id');
+      if (!has) {
+        await b.execute('ALTER TABLE sessions ADD COLUMN module_id INTEGER REFERENCES modules(id) ON DELETE SET NULL');
+      }
+    } catch (e) {
+      lastError = 'migrate: $e';
+    }
   }
 
   /// Puts the sample course in an empty database. Never blocks opening: a
@@ -226,6 +238,7 @@ class Db {
     '''CREATE TABLE IF NOT EXISTS sessions(
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+      module_id INTEGER REFERENCES modules(id) ON DELETE SET NULL,
       title TEXT NOT NULL,
       session_date TEXT,
       status TEXT NOT NULL DEFAULT 'planned',
@@ -352,6 +365,7 @@ class Db {
     'CREATE INDEX IF NOT EXISTS idx_module_students ON module_students(module_id, student_id)',
     'CREATE INDEX IF NOT EXISTS idx_enrollments_course ON enrollments(course_id, student_id)',
     'CREATE INDEX IF NOT EXISTS idx_sessions_course ON sessions(course_id, session_date)',
+    'CREATE INDEX IF NOT EXISTS idx_sessions_module ON sessions(module_id)',
     'CREATE INDEX IF NOT EXISTS idx_steps_session ON session_steps(session_id, position)',
     'CREATE INDEX IF NOT EXISTS idx_session_questions ON session_questions(session_id, position)',
     'CREATE INDEX IF NOT EXISTS idx_questions_course ON questions(course_id, module_id)',
@@ -458,6 +472,57 @@ class Db {
         ? await q('SELECT * FROM sessions ORDER BY session_date DESC, id DESC')
         : await q('SELECT * FROM sessions WHERE course_id = ? ORDER BY session_date DESC, id DESC', [courseId]);
     return rows.map(TblSession.from).toList();
+  }
+
+  static Future<List<TblSession>> sessionsForModule(int moduleId) async =>
+      (await q('SELECT * FROM sessions WHERE module_id = ? ORDER BY session_date, id', [moduleId])).map(TblSession.from).toList();
+
+  /// How many sessions each module holds, in one query.
+  static Future<Map<int, int>> sessionCountsByModule() async {
+    final rows = await q('SELECT module_id, COUNT(*) AS n FROM sessions WHERE module_id IS NOT NULL GROUP BY module_id');
+    return {for (final r in rows) (r['module_id'] as int): ((r['n'] as num?) ?? 0).toInt()};
+  }
+
+  /// Creates a session inside a module with the six TBL steps and the course's
+  /// questions attached, so the teacher never builds those by hand.
+  static Future<int> createSession({
+    required int courseId,
+    int? moduleId,
+    required String title,
+    required String code,
+  }) async {
+    final id = await insert('sessions', {
+      'course_id': courseId,
+      'module_id': moduleId,
+      'title': title,
+      'session_date': today(),
+      'status': 'planned',
+      'attendance_code': code,
+      'current_step': 0,
+      'created_at': DateTime.now().toIso8601String(),
+    });
+    const steps = <List<Object>>[
+      ['irat', 'iRAT — individual readiness', 10],
+      ['trat', 'tRAT — team readiness', 20],
+      ['clarify', 'Clarification', 10],
+      ['application', 'Application exercise', 25],
+      ['peer', 'Peer evaluation', 5],
+      ['wrap', 'Wrap-up & report', 5],
+    ];
+    for (var i = 0; i < steps.length; i++) {
+      await insert('session_steps', {
+        'session_id': id,
+        'kind': steps[i][0],
+        'title': steps[i][1],
+        'position': i,
+        'duration_min': steps[i][2],
+      });
+    }
+    final questions = await questions(courseId: courseId);
+    for (var i = 0; i < questions.length; i++) {
+      await insert('session_questions', {'session_id': id, 'question_id': questions[i].id, 'position': i, 'phase': 'irat'});
+    }
+    return id;
   }
 
   static Future<TblSession?> session(int id) async {

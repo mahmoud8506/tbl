@@ -122,6 +122,7 @@ Future<void> seedDatabase(Backend b) async {
   final today = DateTime.now().toIso8601String().substring(0, 10);
   final sessionId = await b.insert('sessions', {
     'course_id': courseId,
+    'module_id': modules[moduleTitles[0]],
     'title': 'Session 1 — Cardiac output & blood pressure',
     'session_date': today,
     'status': 'planned',
