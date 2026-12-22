@@ -166,11 +166,21 @@ class _StudentHomePageState extends State<StudentHomePage> {
   Team? _team;
   bool _loading = true;
   String? _err;
+  /// Steps this student has already unlocked with the teacher's key.
+  Set<int> _openSteps = {};
+  final _gateKey = TextEditingController();
+  String? _gateError;
 
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void dispose() {
+    _gateKey.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -210,8 +220,15 @@ class _StudentHomePageState extends State<StudentHomePage> {
           );
         }
       }
+      final openSteps = <int>{};
+      for (final r in await Db.q("SELECT key FROM app_meta WHERE key LIKE ?", ['gate_ok_${widget.student.id}_%'])) {
+        final k = (r['key'] as String?) ?? '';
+        final id = int.tryParse(k.split('_').last);
+        if (id != null) openSteps.add(id);
+      }
       if (!mounted) return;
       setState(() {
+        _openSteps = openSteps;
         _session = session;
         _steps = steps;
         _questions = all;
@@ -277,6 +294,28 @@ class _StudentHomePageState extends State<StudentHomePage> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result.correct ? 'Answer saved — correct' : 'Answer saved')));
   }
 
+  /// Checks the key the student typed against the step's key.
+  Future<void> _unlock(SessionStep step) async {
+    final typed = _gateKey.text.trim();
+    final expected = (step.gatePassword ?? '').trim();
+    if (typed.isEmpty) {
+      setState(() => _gateError = 'Type the key first');
+      return;
+    }
+    if (typed.toLowerCase() != expected.toLowerCase()) {
+      setState(() => _gateError = 'That key is not right');
+      return;
+    }
+    await Db.exec('INSERT OR REPLACE INTO app_meta(key, value) VALUES(?, ?)',
+        ['gate_ok_${widget.student.id}_${step.id}', DateTime.now().toIso8601String()]);
+    if (!mounted) return;
+    setState(() {
+      _openSteps = {..._openSteps, step.id};
+      _gateError = null;
+      _gateKey.clear();
+    });
+  }
+
   Future<void> _rate(Student teammate, int score) async {
     await Db.exec(
       'INSERT OR REPLACE INTO peer_ratings(session_id, rater_id, ratee_id, score, comment, created_at) VALUES(?,?,?,?,?,?)',
@@ -302,6 +341,45 @@ class _StudentHomePageState extends State<StudentHomePage> {
     }
     final step = _current;
     final quiz = step != null && step.isQuiz;
+    if (step != null && step.locked && !_openSteps.contains(step.id) && !widget.preview) {
+      return Scaffold(
+        backgroundColor: T.canvas,
+        appBar: AppBar(
+          backgroundColor: Colors.white,
+          elevation: 0,
+          title: Text('${widget.student.name} · ${_team?.name ?? 'team pending'}',
+              style: const TextStyle(color: T.ink, fontSize: 14.5, fontWeight: FontWeight.w600)),
+        ),
+        body: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(18),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: AppCard(
+                title: 'Step locked',
+                subtitle: step.title,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text('Your teacher will give you the key for this step. Type it to go on.',
+                        style: TextStyle(fontSize: 12.5, color: T.muted)),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: _gateKey,
+                      autofocus: true,
+                      decoration: InputDecoration(labelText: 'Key', errorText: _gateError),
+                      onSubmitted: (_) => _unlock(step),
+                    ),
+                    const SizedBox(height: 14),
+                    FilledButton(onPressed: () => _unlock(step), child: const Text('Unlock')),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     return Scaffold(
       backgroundColor: T.canvas,
       appBar: AppBar(

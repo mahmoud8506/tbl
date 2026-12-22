@@ -359,6 +359,44 @@ class _SessionRunPageState extends State<SessionRunPage> {
   }
 
   /// The teacher sets how long each step runs; his number wins over the default.
+  /// Locks a step with a key the teacher gives out, or clears it.
+  Future<void> _editGate(SessionStep step) async {
+    final ctrl = TextEditingController(text: step.gatePassword ?? '');
+    final save = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Key for “${step.title}”'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Students cannot enter this step until they type this key. Leave it empty to keep the step open.',
+              style: TextStyle(fontSize: 12.5, color: T.muted),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: ctrl,
+              autofocus: true,
+              decoration: const InputDecoration(labelText: 'Key', hintText: 'for example: TEAM2'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
+        ],
+      ),
+    );
+    if (save != true) return;
+    await Db.exec('UPDATE session_steps SET gate_password = ? WHERE id = ?',
+        [ctrl.text.trim().isEmpty ? null : ctrl.text.trim(), step.id]);
+    await _load();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(ctrl.text.trim().isEmpty ? 'Step is open again' : 'Step locked with a key')));
+  }
+
   Future<void> _editDuration(SessionStep step) async {
     final minutes = TextEditingController(text: '${step.durationMin}');
     final ok = await showDialog<bool>(
@@ -573,7 +611,14 @@ class _SessionRunPageState extends State<SessionRunPage> {
                                   const SizedBox(width: 8),
                                   const Icon(Icons.check_circle, size: 16, color: T.green),
                                 ],
-                                const SizedBox(width: 6),
+                                const SizedBox(width: 4),
+                                IconButton(
+                                  tooltip: _steps[i].locked ? 'This step needs a key to enter' : 'Lock this step with a key',
+                                  onPressed: () => _editGate(_steps[i]),
+                                  icon: Icon(_steps[i].locked ? Icons.lock : Icons.lock_open_outlined,
+                                      size: 16, color: _steps[i].locked ? T.amber : T.faint),
+                                ),
+                                const SizedBox(width: 2),
                                 IconButton(
                                   tooltip: 'Preview this step as a student',
                                   visualDensity: VisualDensity.compact,

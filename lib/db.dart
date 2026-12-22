@@ -108,6 +108,10 @@ class Db {
       if (!has) {
         await b.execute('ALTER TABLE sessions ADD COLUMN module_id INTEGER REFERENCES modules(id) ON DELETE SET NULL');
       }
+      final stepCols = await b.rawQuery('PRAGMA table_info(session_steps)');
+      if (!stepCols.any((c) => c['name'] == 'gate_password')) {
+        await b.execute('ALTER TABLE session_steps ADD COLUMN gate_password TEXT');
+      }
     } catch (e) {
       lastError = 'migrate: $e';
     }
@@ -270,7 +274,8 @@ class Db {
       position INTEGER NOT NULL DEFAULT 0,
       duration_min INTEGER NOT NULL DEFAULT 10,
       started_at TEXT,
-      ended_at TEXT
+      ended_at TEXT,
+      gate_password TEXT
     )''',
     '''CREATE TABLE IF NOT EXISTS session_questions(
       id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -101,7 +101,10 @@ class SessionStep {
   final int durationMin;
   final String? startedAt;
   final String? endedAt;
-  SessionStep(this.id, this.sessionId, this.kind, this.title, this.position, this.durationMin, this.startedAt, this.endedAt);
+  /// When set, students cannot enter this step without typing this key.
+  final String? gatePassword;
+  SessionStep(this.id, this.sessionId, this.kind, this.title, this.position, this.durationMin, this.startedAt, this.endedAt,
+      {this.gatePassword});
   factory SessionStep.from(Map<String, Object?> m) => SessionStep(
         m['id'] as int,
         (m['session_id'] as int?) ?? 0,
@@ -111,8 +114,10 @@ class SessionStep {
         (m['duration_min'] as int?) ?? 0,
         m['started_at'] as String?,
         m['ended_at'] as String?,
+        gatePassword: m['gate_password'] as String?,
       );
   bool get isQuiz => kind == 'irat' || kind == 'trat';
+  bool get locked => (gatePassword ?? '').isNotEmpty;
 }
 
 class Team {
