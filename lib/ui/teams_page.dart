@@ -204,6 +204,44 @@ class _TeamsPageState extends State<TeamsPage> {
     );
   }
 
+  /// The teacher names the teams himself; anything he types is kept as is, so
+  /// Arabic names work and print on the answer sheets.
+  Future<void> _renameTeam(Team team) async {
+    final name = TextEditingController(text: team.name);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Team name'),
+        content: SizedBox(
+          width: 360,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: name,
+                autofocus: true,
+                decoration: field('Name', hint: 'Team A, تيم الأمل, Team Life'),
+                onSubmitted: (_) => Navigator.pop(ctx, true),
+              ),
+              const SizedBox(height: 8),
+              const Text('This name shows to the students and prints on their answer sheets.',
+                  style: TextStyle(fontSize: 11.5, color: T.muted)),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final value = name.text.trim();
+    if (value.isEmpty) return;
+    await Db.update('teams', {'name': value}, where: 'id = ?', whereArgs: [team.id]);
+    await _load();
+  }
+
   Future<void> _move(Student student, int? teamId) async {
     for (final t in _teams) {
       await Db.delete('team_members', where: 'team_id = ? AND student_id = ?', whereArgs: [t.id, student.id]);
@@ -291,7 +329,19 @@ class _TeamsPageState extends State<TeamsPage> {
                 AppCard(
                   title: t.name,
                   subtitle: '${(_members[t.id] ?? const []).length} members',
-                  trailing: Container(width: 12, height: 12, decoration: BoxDecoration(color: _hex(t.color), shape: BoxShape.circle)),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(width: 12, height: 12, decoration: BoxDecoration(color: _hex(t.color), shape: BoxShape.circle)),
+                      const SizedBox(width: 6),
+                      IconButton(
+                        tooltip: 'Rename team',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => _renameTeam(t),
+                        icon: const Icon(Icons.edit_outlined, size: 16, color: T.faint),
+                      ),
+                    ],
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [

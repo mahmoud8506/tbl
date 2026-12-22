@@ -143,6 +143,7 @@ class _SessionStartPageState extends State<SessionStartPage> {
     final teams = await Db.teams(s.id);
     final teamOf = await Db.teamOfStudent(s.id);
     final teamName = {for (final t in teams) t.id: t.name};
+    final teamMembers = await Db.teamMembersFor(teams.map((t) => t.id));
     final questions = <SheetQuestion>[];
     for (final q in _questionsForSheet) {
       if (q.type == 'tf') {
@@ -162,7 +163,15 @@ class _SessionStartPageState extends State<SessionStartPage> {
       date: s.date,
       students: [
         for (final st in people)
-          SheetStudent(name: st.name, number: st.number, team: teamName[teamOf[st.id]] ?? ''),
+          SheetStudent(
+            name: st.name,
+            number: st.number,
+            team: teamName[teamOf[st.id]] ?? '',
+            teammates: [
+              for (final mate in (teamMembers[teamOf[st.id]] ?? const <Student>[]))
+                if (mate.id != st.id) mate.name,
+            ],
+          ),
       ],
       questions: questions,
     );

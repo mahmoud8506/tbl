@@ -8,7 +8,8 @@ class SheetStudent {
   final String name;
   final String number;
   final String team;
-  const SheetStudent({required this.name, required this.number, required this.team});
+  final List<String> teammates;
+  const SheetStudent({required this.name, required this.number, required this.team, this.teammates = const []});
 }
 
 /// One question as it appears on the sheet: how many bubbles and what they are
@@ -39,7 +40,7 @@ Uint8List buildAnswerSheets({
   final cellH = (pageH - margin * 2 - gap * 2) / 3;
 
   // How many question rows fit in one cell.
-  const headerSpace = 78.0;
+  const headerSpace = 84.0;
   const minRowH = 12.0; // the tightest a row may get before it continues on another sheet
   final perSheet = max(1, ((cellH - headerSpace) / minRowH).floor());
 
@@ -91,6 +92,13 @@ void _drawSheet(
   y -= 10;
   doc.textAt(left, y, 'ID: ${st.number.isEmpty ? '—' : st.number}', size: 7.5);
   doc.textAt(left + w * 0.52, y, 'Team: ${st.team.isEmpty ? '—' : st.team}', size: 7.5);
+  if (st.teammates.isNotEmpty) {
+    y -= 9;
+    final names = st.teammates.join(', ');
+    final shown = names.length > 78 ? '${names.substring(0, 75)}...' : names;
+    doc.textAt(left + w * 0.52, y, 'with: $shown', size: 6);
+    y += 9;
+  }
   y -= 5;
   doc.lineAt(left, y, right, y, gray: 0.7);
   y -= 11;
