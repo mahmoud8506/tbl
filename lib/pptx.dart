@@ -306,8 +306,11 @@ String _tableSlide(DeckTable table, String header) {
   final rows = table.rows;
   final size = rows.length > 14 ? 1000 : (rows.length > 9 ? 1150 : 1300);
   const headerY = top + 137160;
-  b.write(_shapeText(id++, 'HeadRow', x0, headerY, usable, 300000,
-      table.head, size: 1050, bold: true, color: '6B7280'));
+  for (var c = 0; c < table.head.length; c++) {
+    final align = (c < table.right.length && table.right[c]) ? 'r' : 'l';
+    b.write(_shapeText(id++, 'Head$c', xs[c] + 45720, headerY + 40000, xs[c + 1] - xs[c] - 91440, 260000,
+        [table.head[c]], size: 1050, bold: true, color: '6B7280', align: align));
+  }
   b.write(_rect(id++, 731520, headerY + 320000, usable, 9525, 'E5E7EB'));
 
   final rowTop = headerY + 360000;
