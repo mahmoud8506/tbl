@@ -228,6 +228,7 @@ class _SessionRunPageState extends State<SessionRunPage> {
   Future<void> _start() async {
     final step = _current;
     if (step == null) return;
+    if (step.kind == 'trat') await Db.ensureTeamsForSession(widget.sessionId);
     if (step.startedAt == null) {
       await Db.update('session_steps', {'started_at': DateTime.now().toIso8601String()}, where: 'id = ?', whereArgs: [step.id]);
     }
@@ -251,6 +252,7 @@ class _SessionRunPageState extends State<SessionRunPage> {
   Future<void> _next() async {
     final step = _current;
     if (step == null) return;
+    if (step.kind == 'trat') await Db.ensureTeamsForSession(widget.sessionId);
     _pause();
     await Db.update('session_steps', {'ended_at': DateTime.now().toIso8601String()}, where: 'id = ?', whereArgs: [step.id]);
     final next = (_session?.currentStep ?? 0) + 1;

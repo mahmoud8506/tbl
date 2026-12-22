@@ -155,6 +155,7 @@ class _StudentHomePageState extends State<StudentHomePage> {
   List<SessionStep> _steps = const [];
   List<Question> _questions = const [];
   Map<int, String> _answers = {};
+  Map<int, ({String answer, String by})> _teamAnswers = {};
   List<Student> _teammates = const [];
   Team? _team;
   bool _loading = true;
@@ -169,7 +170,12 @@ class _StudentHomePageState extends State<StudentHomePage> {
     final session = await Db.session(widget.sessionId);
     final steps = await Db.steps(widget.sessionId);
     final all = await Db.sessionQuestions(widget.sessionId);
-    final teamOf = await Db.teamOfStudent(widget.sessionId);
+    var teamOf = await Db.teamOfStudent(widget.sessionId);
+    if (!teamOf.containsKey(widget.student.id)) {
+      // A checked-in student must have a team before the team readiness test.
+      await Db.ensureTeamsForSession(widget.sessionId);
+      teamOf = await Db.teamOfStudent(widget.sessionId);
+    }
     final teamId = teamOf[widget.student.id];
     Team? team;
     List<Student> teammates = const [];
@@ -178,6 +184,20 @@ class _StudentHomePageState extends State<StudentHomePage> {
       team = teams.where((t) => t.id == teamId).firstOrNull;
       teammates = (await Db.teamMembers(teamId)).where((s) => s.id != widget.student.id).toList();
     }
+    final teamAnswers = <int, ({String answer, String by})>{};
+    if (teamId != null) {
+      final rows = await Db.q(
+        'SELECT tr.question_id, tr.answer, s.name AS by_name FROM team_responses tr '
+        'LEFT JOIN students s ON s.id = tr.submitted_by WHERE tr.session_id = ? AND tr.team_id = ?',
+        [widget.sessionId, teamId],
+      );
+      for (final r in rows) {
+        teamAnswers[r['question_id'] as int] = (
+          answer: (r['answer'] ?? '') as String,
+          by: (r['by_name'] ?? 'a teammate') as String,
+        );
+      }
+    }
     if (!mounted) return;
     setState(() {
       _session = session;
@@ -185,6 +205,7 @@ class _StudentHomePageState extends State<StudentHomePage> {
       _questions = all;
       _team = team;
       _teammates = teammates;
+      _teamAnswers = teamAnswers;
       _loading = false;
     });
   }
@@ -203,7 +224,12 @@ class _StudentHomePageState extends State<StudentHomePage> {
     final phase = step.kind == 'trat' ? 'trat' : 'irat';
     if (phase == 'trat') {
       final teamId = _team?.id;
-      if (teamId == null) return;
+      if (teamId == null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('You are not in a team yet. Ask your teacher to form teams.')));
+        }
+        return;
+      }
       final existing = await Db.q('SELECT id FROM team_responses WHERE session_id = ? AND question_id = ? AND team_id = ? AND phase = ?', [widget.sessionId, q.id, teamId, 'trat']);
       if (existing.isEmpty) {
         await Db.insert('team_responses', {
@@ -217,6 +243,12 @@ class _StudentHomePageState extends State<StudentHomePage> {
           'submitted_by': widget.student.id,
           'submitted_at': DateTime.now().toIso8601String(),
         });
+        setState(() => _teamAnswers[q.id] = (answer: answer, by: widget.student.name));
+      } else {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Your team has already answered this one.')));
+        }
+        return;
       }
     } else {
       await Db.exec(
@@ -248,7 +280,7 @@ class _StudentHomePageState extends State<StudentHomePage> {
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
-        title: Text('${widget.student.name} · ${_team?.name ?? 'no team'}', style: const TextStyle(color: T.ink, fontSize: 15, fontWeight: FontWeight.w600)),
+        title: Text('${widget.student.name} · ${_team?.name ?? 'team pending'}', style: const TextStyle(color: T.ink, fontSize: 14.5, fontWeight: FontWeight.w600)),
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 14),
@@ -298,6 +330,26 @@ class _StudentHomePageState extends State<StudentHomePage> {
                       ],
                     ),
                   ),
+                if (quiz && step.kind == 'trat')
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 14),
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(color: T.indigoSoft, borderRadius: BorderRadius.circular(10)),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.groups_2_outlined, size: 18, color: T.indigo),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'Your team answers together: ${_team?.name ?? 'no team yet'}. One answer per team for each question, and everyone sees it.',
+                              style: const TextStyle(fontSize: 12, color: T.indigoDeep),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 if (quiz)
                   for (var i = 0; i < _questions.length; i++)
                     Padding(
@@ -305,7 +357,9 @@ class _StudentHomePageState extends State<StudentHomePage> {
                       child: AnswerCard(
                         index: i + 1,
                         question: _questions[i],
-                        answer: _answers[_questions[i].id],
+                        answer: step.kind == 'trat' ? _teamAnswers[_questions[i].id]?.answer : _answers[_questions[i].id],
+                        lockedBy: step.kind == 'trat' ? _teamAnswers[_questions[i].id]?.by : null,
+                        teamMode: step.kind == 'trat',
                         onSubmit: (value) => _submit(_questions[i], value),
                       ),
                     ),
@@ -323,8 +377,18 @@ class AnswerCard extends StatefulWidget {
   final int index;
   final Question question;
   final String? answer;
+  final String? lockedBy;
+  final bool teamMode;
   final Future<void> Function(String) onSubmit;
-  const AnswerCard({super.key, required this.index, required this.question, required this.onSubmit, this.answer});
+  const AnswerCard({
+    super.key,
+    required this.index,
+    required this.question,
+    required this.onSubmit,
+    this.answer,
+    this.lockedBy,
+    this.teamMode = false,
+  });
 
   @override
   State<AnswerCard> createState() => _AnswerCardState();
@@ -518,15 +582,32 @@ class _AnswerCardState extends State<AnswerCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _body(),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              if (widget.answer != null) const Pill('Saved', color: T.green, bg: T.greenSoft, icon: Icons.check),
-              const Spacer(),
-              FilledButton(onPressed: _value.trim().isEmpty ? null : () => widget.onSubmit(_value), child: Text(widget.answer == null ? 'Submit' : 'Update')),
-            ],
+          IgnorePointer(
+            ignoring: widget.lockedBy != null,
+            child: Opacity(opacity: widget.lockedBy != null ? 0.75 : 1, child: _body()),
           ),
+          const SizedBox(height: 10),
+          if (widget.lockedBy != null)
+            Row(
+              children: [
+                Pill('Team answer recorded', color: T.green, bg: T.greenSoft, icon: Icons.lock_outline),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text('Submitted by ${widget.lockedBy}', style: const TextStyle(fontSize: 11.5, color: T.muted), overflow: TextOverflow.ellipsis),
+                ),
+              ],
+            )
+          else
+            Row(
+              children: [
+                if (widget.answer != null) const Pill('Saved', color: T.green, bg: T.greenSoft, icon: Icons.check),
+                const Spacer(),
+                FilledButton(
+                  onPressed: _value.trim().isEmpty ? null : () => widget.onSubmit(_value),
+                  child: Text(widget.teamMode ? 'Submit team answer' : (widget.answer == null ? 'Submit' : 'Update')),
+                ),
+              ],
+            ),
         ],
       ),
     );

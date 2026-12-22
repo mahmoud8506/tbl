@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
@@ -383,6 +385,14 @@ class Db {
           .map(Student.from)
           .toList();
 
+  static Future<TblSession?> session_(int id) async {
+    final rows = await q('SELECT * FROM sessions WHERE id = ?', [id]);
+    return rows.isEmpty ? null : TblSession.from(rows.first);
+  }
+
+  static Future<List<Team>> teams_(int sessionId) async =>
+      (await q('SELECT * FROM teams WHERE session_id = ? ORDER BY id', [sessionId])).map(Team.from).toList();
+
   static Future<List<TblSession>> sessions({int? courseId}) async {
     final rows = courseId == null
         ? await q('SELECT * FROM sessions ORDER BY session_date DESC, id DESC')
@@ -407,6 +417,70 @@ class Db {
       ))
           .map(Student.from)
           .toList();
+
+  /// Every checked-in student must be in a team before the team readiness test.
+  /// Creates teams (same gender together, four per team) when none exist and
+  /// adds anyone still unassigned to the smallest team of their gender.
+  static Future<int> ensureTeamsForSession(int sessionId, {int size = 4}) async {
+    final session = await session_(sessionId);
+    if (session == null) return 0;
+    final attendees = (await q(
+      'SELECT s.* FROM students s JOIN attendance a ON a.student_id = s.id WHERE a.session_id = ? ORDER BY s.name',
+      [sessionId],
+    ))
+        .map(Student.from)
+        .toList();
+    if (attendees.isEmpty) return 0;
+    final teams = await teams_(sessionId);
+    final assigned = await teamOfStudent(sessionId);
+
+    if (teams.isEmpty) {
+      final males = attendees.where((s) => s.gender != 'F').toList()..shuffle();
+      final females = attendees.where((s) => s.gender == 'F').toList()..shuffle();
+      final groups = <List<Student>>[];
+      for (final group in [males, females]) {
+        for (var i = 0; i < group.length; i += size) {
+          groups.add(group.sublist(i, min(i + size, group.length)));
+        }
+      }
+      const colors = ['#4F46E5', '#0D9488', '#DB2777', '#F59E0B', '#2563EB', '#7C3AED'];
+      for (var i = 0; i < groups.length; i++) {
+        final id = await insert('teams', {
+          'session_id': sessionId,
+          'name': 'Team ${String.fromCharCode(65 + i)}',
+          'color': colors[i % colors.length],
+          'created_at': DateTime.now().toIso8601String(),
+        });
+        for (final st in groups[i]) {
+          await insert('team_members', {'team_id': id, 'student_id': st.id});
+        }
+      }
+      return groups.length;
+    }
+
+    final members = <int, List<Student>>{};
+    for (final t in teams) {
+      members[t.id] = await teamMembers(t.id);
+    }
+    for (final student in attendees) {
+      if (assigned.containsKey(student.id)) continue;
+      int? target;
+      var best = 1 << 30;
+      for (final t in teams) {
+        final list = members[t.id] ?? const <Student>[];
+        final sameGender = list.isNotEmpty && (list.first.gender == 'F') == (student.gender == 'F');
+        if (list.isNotEmpty && !sameGender) continue;
+        if (list.length < best) {
+          best = list.length;
+          target = t.id;
+        }
+      }
+      target ??= teams.first.id;
+      await insert('team_members', {'team_id': target, 'student_id': student.id});
+      members[target] = [...(members[target] ?? const <Student>[]), student];
+    }
+    return teams.length;
+  }
 
   static Future<Map<int, int>> teamOfStudent(int sessionId) async {
     final rows = await q(
