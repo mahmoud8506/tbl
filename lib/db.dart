@@ -75,11 +75,11 @@ class Db {
   }
 
   static Future<void> _createTables(Database db, int version) async {
-    final batch = db.batch();
+    // One statement at a time: a batch inside onCreate keeps the open
+    // transaction busy on Android.
     for (final sql in schema) {
-      batch.execute(sql);
+      await db.execute(sql);
     }
-    await batch.commit(noResult: true);
   }
 
   static Future<void> _createTablesOn(Backend b) async {
