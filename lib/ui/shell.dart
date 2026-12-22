@@ -219,6 +219,18 @@ class _AppShellState extends State<AppShell> {
                                     label: const Text('Try again'),
                                   ),
                                 ),
+                                const SizedBox(height: 10),
+                                TextButton(
+                                  onPressed: () async {
+                                    setState(() {
+                                      _ready = false;
+                                      _error = null;
+                                    });
+                                    await Db.resetLocal();
+                                    _load();
+                                  },
+                                  child: const Text('Start fresh (deletes the local database)'),
+                                ),
                               ],
                             ),
                           )

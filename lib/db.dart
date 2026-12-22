@@ -109,6 +109,23 @@ class Db {
     }
   }
 
+  /// Deletes the local database and starts again. Used by the "Start fresh"
+  /// button when a first run left a file the app cannot open.
+  static Future<void> resetLocal() async {
+    try {
+      if (kIsWeb) {
+        databaseFactory = databaseFactoryFfiWeb;
+        await databaseFactory.deleteDatabase(dbName);
+      } else {
+        final dir = await getDatabasesPath();
+        await deleteDatabase(p.join(dir, dbName));
+      }
+    } catch (_) {}
+    _b = null;
+    _opening = null;
+    lastError = null;
+  }
+
   static Future<void> upgrade() async {
     final b = await backend();
     await _createTablesOn(b);
