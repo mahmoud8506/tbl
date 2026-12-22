@@ -295,7 +295,12 @@ class _MonitorPageState extends State<MonitorPage> with SingleTickerProviderStat
   Widget _teamBreakdown(int teamId) {
     final team = _teams.where((t) => t.id == teamId).firstOrNull;
     final members = _members(teamId);
-    final scores = {for (final m in members) m: (_irat[m]?.values.fold<int>(0, (a, b) => a + b) ?? 0)};
+    // Only the members who answered take part in the best and lowest marks;
+    // a student who has not started is not the weakest in the team.
+    final scores = <int, int>{};
+    for (final m in members) {
+      if (_answeredCount(m) > 0) scores[m] = _irat[m]!.values.fold<int>(0, (a, b) => a + b);
+    }
     final best = scores.values.isEmpty ? 0 : scores.values.reduce((a, b) => a > b ? a : b);
     final worst = scores.values.isEmpty ? 0 : scores.values.reduce((a, b) => a < b ? a : b);
     return AppCard(
@@ -307,6 +312,7 @@ class _MonitorPageState extends State<MonitorPage> with SingleTickerProviderStat
           for (final m in members)
             Builder(builder: (context) {
               final st = _students.where((s) => s.id == m).firstOrNull;
+              final answered = scores.containsKey(m);
               final score = scores[m] ?? 0;
               return Padding(
                 padding: const EdgeInsets.symmetric(vertical: 5),
@@ -316,14 +322,18 @@ class _MonitorPageState extends State<MonitorPage> with SingleTickerProviderStat
                       child: Text(st?.name ?? 'Student $m',
                           style: TextStyle(
                             fontSize: 12.5,
-                            color: T.ink,
-                            fontWeight: score == best ? FontWeight.w700 : FontWeight.w400,
+                            color: answered ? T.ink : T.muted,
+                            fontWeight: score == best && answered ? FontWeight.w700 : FontWeight.w400,
                           )),
                     ),
-                    if (score == best) const Pill('top', color: T.green, bg: T.greenSoft, small: true),
-                    if (score == worst && best != worst) const Pill('lowest', color: T.amber, bg: T.amberSoft, small: true),
+                    if (!answered)
+                      const Pill('not started', color: T.muted, bg: Color(0xFFF1F2F6), small: true)
+                    else ...[
+                      if (score == best) const Pill('top', color: T.green, bg: T.greenSoft, small: true),
+                      if (score == worst && best != worst) const Pill('lowest', color: T.amber, bg: T.amberSoft, small: true),
+                    ],
                     const SizedBox(width: 8),
-                    SizedBox(width: 40, child: Text('$score', textAlign: TextAlign.right, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600))),
+                    SizedBox(width: 40, child: Text(answered ? '$score' : '—', textAlign: TextAlign.right, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600))),
                   ],
                 ),
               );
