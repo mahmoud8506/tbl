@@ -255,6 +255,9 @@ class _SessionRunPageState extends State<SessionRunPage> {
   Map<int, String> _teamNames = {};
   Map<int, List<String>> _teamMembers = {};
   Set<int> _teamsSubmitted = {};
+  /// student_id -> extra minutes granted on the step that is open.
+  Map<int, int> _extra = {};
+  List<Student> _students = const [];
   DateTime? _startedAt;
   int _elapsedBefore = 0;
   bool _closing = false;
@@ -301,6 +304,16 @@ class _SessionRunPageState extends State<SessionRunPage> {
         teamNames[t.id] = t.name;
         teamMembers[t.id] = (await Db.teamMembers(t.id)).map((s) => s.name).toList();
       }
+      final extra = <int, int>{};
+      final currentStep = session.currentStep;
+      if (steps.isNotEmpty) {
+        final stepId = steps[currentStep.clamp(0, steps.length - 1)].id;
+        for (final r in await Db.q('SELECT student_id, extra_min FROM step_extensions WHERE step_id = ?', [stepId])) {
+          final v = (r['extra_min'] as int?) ?? 0;
+          if (v != 0) extra[r['student_id'] as int] = v;
+        }
+      }
+      final checkedIn = await Db.courseStudents(session.courseId);
       final submitted = <int>{
         for (final r in await Db.q('SELECT DISTINCT team_id FROM team_responses WHERE session_id = ? AND phase = ?', [widget.sessionId, 'trat']))
           r['team_id'] as int
@@ -310,6 +323,8 @@ class _SessionRunPageState extends State<SessionRunPage> {
         _teamNames = teamNames;
         _teamMembers = teamMembers;
         _teamsSubmitted = submitted;
+        _extra = extra;
+        _students = checkedIn;
         _session = session;
         _steps = steps;
         _questions = questions;
@@ -605,6 +620,52 @@ class _SessionRunPageState extends State<SessionRunPage> {
     );
   }
 
+  /// Extra minutes granted to one student on the step that is open.
+  Future<void> _addExtra(Student st, int minutes) async {
+    final step = _current;
+    if (step == null) return;
+    final next = ((_extra[st.id] ?? 0) + minutes).clamp(0, 60);
+    await Db.exec(
+      'INSERT OR REPLACE INTO step_extensions(step_id, student_id, extra_min, created_at) VALUES(?,?,?,?)',
+      [step.id, st.id, next, DateTime.now().toIso8601String()],
+    );
+    await _load();
+  }
+
+  Widget _extraCard() {
+    final step = _current;
+    if (step == null || _students.isEmpty) return const SizedBox();
+    return AppCard(
+      title: 'Extra time',
+      subtitle: 'Give one student more time on ${step.title} without moving the step for the class',
+      child: Column(
+        children: [
+          for (final st in _students)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                children: [
+                  Expanded(child: Text(st.name, style: const TextStyle(fontSize: 12.5, color: T.ink))),
+                  Text((_extra[st.id] ?? 0) == 0 ? 'no extra' : '+${_extra[st.id]} min',
+                      style: TextStyle(fontSize: 11.5, color: (_extra[st.id] ?? 0) == 0 ? T.muted : T.teal)),
+                  IconButton(
+                    tooltip: 'Five minutes less',
+                    onPressed: () => _addExtra(st, -5),
+                    icon: const Icon(Icons.remove_circle_outline, size: 16, color: T.faint),
+                  ),
+                  IconButton(
+                    tooltip: 'Five more minutes',
+                    onPressed: () => _addExtra(st, 5),
+                    icon: const Icon(Icons.add_circle_outline, size: 16, color: T.teal),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   /// Who has sent the team answer, by team and by student.
   Widget _tratRoster() {
     if (_teamNames.isEmpty) {
@@ -759,6 +820,8 @@ class _SessionRunPageState extends State<SessionRunPage> {
                   const SizedBox(height: 16),
                   _tratRoster(),
                 ],
+                const SizedBox(height: 16),
+                _extraCard(),
                 const SizedBox(height: 16),
                 AppCard(
                   title: 'Steps',

@@ -170,6 +170,8 @@ class _StudentHomePageState extends State<StudentHomePage> {
   Set<int> _openSteps = {};
   /// What this student has already given each teammate, criterion by criterion.
   final Map<int, Map<String, int>> _peerScores = {};
+  /// step_id -> extra minutes this student was granted.
+  Map<int, int> _extras = {};
   final _gateKey = TextEditingController();
   String? _gateError;
 
@@ -222,6 +224,11 @@ class _StudentHomePageState extends State<StudentHomePage> {
           );
         }
       }
+      final extras = <int, int>{};
+      for (final r in await Db.q('SELECT step_id, extra_min FROM step_extensions WHERE student_id = ?', [widget.student.id])) {
+        final v = (r['extra_min'] as int?) ?? 0;
+        if (v > 0) extras[r['step_id'] as int] = v;
+      }
       final peerScores = <int, Map<String, int>>{};
       for (final r in await Db.q('SELECT ratee_id, criteria FROM peer_ratings WHERE session_id = ? AND rater_id = ?',
           [widget.sessionId, widget.student.id])) {
@@ -245,6 +252,7 @@ class _StudentHomePageState extends State<StudentHomePage> {
       if (!mounted) return;
       setState(() {
         _openSteps = openSteps;
+        _extras = extras;
         _peerScores
           ..clear()
           ..addAll(peerScores);
@@ -264,7 +272,25 @@ class _StudentHomePageState extends State<StudentHomePage> {
   SessionStep? get _current {
     if (_steps.isEmpty) return null;
     final i = (widget.previewStep ?? _session?.currentStep ?? 0).clamp(0, _steps.length - 1);
+    // A student who was given extra time keeps the step that just closed for
+    // the class until their own deadline passes.
+    if (widget.previewStep == null && i > 0) {
+      final prev = _steps[i - 1];
+      final extra = _extras[prev.id] ?? 0;
+      if (extra > 0 && prev.startedAt != null) {
+        final start = DateTime.tryParse(prev.startedAt!);
+        final deadline = start?.add(Duration(minutes: prev.durationMin + extra));
+        if (deadline != null && DateTime.now().isBefore(deadline)) return prev;
+      }
+    }
     return _steps[i];
+  }
+
+  /// The extra minutes this student has on the step in front of them.
+  int get _extraOnCurrent {
+    final step = _current;
+    if (step == null) return 0;
+    return _extras[step.id] ?? 0;
   }
 
   Future<void> _submit(Question q, String answer) async {
@@ -595,6 +621,26 @@ class _StudentHomePageState extends State<StudentHomePage> {
                             child: Text(
                               'Your team answers together: ${_team?.name ?? 'no team yet'}. One answer per team for each question, and everyone sees it.',
                               style: const TextStyle(fontSize: 12, color: T.indigoDeep),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                if (_extraOnCurrent > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 14),
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(color: T.tealSoft, borderRadius: BorderRadius.circular(10)),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.timer_outlined, size: 18, color: T.teal),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'Your teacher gave you $_extraOnCurrent extra minutes on this step. It stays open for you after it closes for the class.',
+                              style: const TextStyle(fontSize: 12, color: T.inkSoft),
                             ),
                           ),
                         ],

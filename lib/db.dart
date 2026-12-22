@@ -387,6 +387,14 @@ class Db {
       place TEXT,
       university TEXT
     )''',
+    '''CREATE TABLE IF NOT EXISTS step_extensions(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      step_id INTEGER NOT NULL REFERENCES session_steps(id) ON DELETE CASCADE,
+      student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+      extra_min INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      UNIQUE(step_id, student_id)
+    )''',
     '''CREATE TABLE IF NOT EXISTS session_reports(
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
@@ -418,6 +426,7 @@ class Db {
     'CREATE INDEX IF NOT EXISTS idx_peer_session ON peer_ratings(session_id, ratee_id)',
     'CREATE INDEX IF NOT EXISTS idx_schedule_course ON schedule_items(course_id)',
     'CREATE INDEX IF NOT EXISTS idx_reports_session ON session_reports(session_id, created_at)',
+    'CREATE INDEX IF NOT EXISTS idx_extensions_step ON step_extensions(step_id)',
   ];
 
   // ---------------------------------------------------------------- queries
