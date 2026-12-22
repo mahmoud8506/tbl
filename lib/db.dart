@@ -344,12 +344,25 @@ class Db {
   static Future<List<Option>> options(int questionId) async =>
       (await q('SELECT * FROM question_options WHERE question_id = ? ORDER BY position, id', [questionId])).map(Option.from).toList();
 
-  static Future<List<Question>> sessionQuestions(int sessionId) async => (await q(
-        'SELECT q.* FROM questions q JOIN session_questions sq ON sq.question_id = q.id WHERE sq.session_id = ? ORDER BY sq.position, sq.id',
-        [sessionId],
-      ))
-          .map(Question.from)
-          .toList();
+  /// The questions of a session in order. A case scenario is followed by its
+  /// sub-questions so students see the scenario once and then each part.
+  static Future<List<Question>> sessionQuestions(int sessionId) async {
+    final roots = (await q(
+      'SELECT q.* FROM questions q JOIN session_questions sq ON sq.question_id = q.id WHERE sq.session_id = ? ORDER BY sq.position, sq.id',
+      [sessionId],
+    ))
+        .map(Question.from)
+        .toList();
+    final out = <Question>[];
+    for (final root in roots) {
+      out.add(root);
+      if (root.type == 'case') {
+        final children = await q('SELECT * FROM questions WHERE parent_id = ? ORDER BY id', [root.id]);
+        out.addAll(children.map(Question.from));
+      }
+    }
+    return out;
+  }
 
   static Future<Set<int>> attendees(int sessionId) async {
     final rows = await q('SELECT student_id FROM attendance WHERE session_id = ?', [sessionId]);
