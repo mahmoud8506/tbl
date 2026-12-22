@@ -11,3 +11,4 @@ tools/launcher/tbl-launcher
 tools/launcher/tbl-launcher.exe
 tools/launcher/web/
 *.db
+tools/launcher/tbl.db
