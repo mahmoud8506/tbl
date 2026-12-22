@@ -12,12 +12,19 @@ import 'seed.dart';
 /// browser. Desktop launcher: the real tbl.db file next to the exe.
 class Db {
   static Backend? _b;
+  static Future<Backend>? _opening;
   static const dbName = 'tbl.db';
   static const schemaVersion = 1;
 
   static Future<Backend> backend() async {
     final existing = _b;
     if (existing != null) return existing;
+    // Open the database once, even when several screens ask at the same
+    // moment: a second backend would be a second, empty database.
+    return _opening ??= _open();
+  }
+
+  static Future<Backend> _open() async {
 
     final bridge = await findBridge();
     if (bridge != null) {
