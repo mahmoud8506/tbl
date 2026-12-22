@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../analysis.dart';
 import '../db.dart';
 import '../models.dart';
 import '../save_file.dart';
@@ -28,6 +29,7 @@ class _ResultsPageState extends State<ResultsPage> {
   Map<int, double> _peer = {};
   Map<int, double> _questionIrat = {};
   Map<int, double> _questionTrat = {};
+  Map<int, ItemStat> _items = {};
   bool _loading = true;
   String? _err;
 
@@ -80,8 +82,10 @@ class _ResultsPageState extends State<ResultsPage> {
         'SELECT question_id, AVG(score) AS a FROM team_responses WHERE session_id = ? AND phase = ? GROUP BY question_id',
         [session.id, 'trat'],
       );
+      final items = await itemAnalysis(session.id, questions, students);
       if (!mounted) return;
       setState(() {
+        _items = items;
         _sessions = sessions;
         _session = session;
         _questions = questions;
@@ -128,9 +132,18 @@ class _ResultsPageState extends State<ResultsPage> {
         ],
     ];
     final questionRows = <List<Object?>>[
-      ['Question', 'Type', 'iRAT % correct', 'tRAT % correct'],
+      ['Question', 'Type', 'iRAT % correct', 'tRAT % correct', 'Difficulty %', 'Discrimination', 'Picked (correct marked *)', 'Review'],
       for (final q in _questions)
-        [q.stem, q.type, ((_questionIrat[q.id] ?? 0) * 100).toStringAsFixed(0), ((_questionTrat[q.id] ?? 0) * 100).toStringAsFixed(0)],
+        [
+          q.stem,
+          q.type,
+          ((_questionIrat[q.id] ?? 0) * 100).toStringAsFixed(0),
+          ((_questionTrat[q.id] ?? 0) * 100).toStringAsFixed(0),
+          _items[q.id] == null ? '' : (_items[q.id]!.difficulty * 100).toStringAsFixed(0),
+          _items[q.id] == null ? '' : _items[q.id]!.discrimination.toStringAsFixed(2),
+          _items[q.id] == null ? '' : pickedLine(_items[q.id]!),
+          _items[q.id]?.review == true ? 'review' : '',
+        ],
     ];
     final teamRows = <List<Object?>>[
       ['Team', 'Members', 'tRAT score'],
@@ -198,6 +211,19 @@ class _ResultsPageState extends State<ResultsPage> {
         ],
     ];
 
+    final itemRows = <List<String>>[
+      for (var i = 0; i < _questions.length; i++)
+        if (_items[_questions[i].id] != null)
+          [
+            '${i + 1}',
+            _questions[i].stem.replaceAll('\n', ' '),
+            '${(_items[_questions[i].id]!.difficulty * 100).toStringAsFixed(0)}%',
+            _items[_questions[i].id]!.discrimination.toStringAsFixed(2),
+            _items[_questions[i].id]!.key,
+            pickedLine(_items[_questions[i].id]!) + (_items[_questions[i].id]!.review ? '   review' : ''),
+          ],
+    ];
+
     final bytes = buildReportDeck(
       title: 'Session report',
       subtitle: '${widget.course?.code ?? ''} · ${s.title}'.trim(),
@@ -205,7 +231,7 @@ class _ResultsPageState extends State<ResultsPage> {
       tables: [
         DeckTable(
           title: 'Team ranking',
-          note: 'By tRAT score',
+          note: 'By tRAT score, highest first',
           head: const ['#', 'Team', 'Members', 'tRAT'],
           right: const [true, false, true, true],
           weights: const [1, 5, 2, 2],
@@ -218,6 +244,14 @@ class _ResultsPageState extends State<ResultsPage> {
           right: const [true, false, true],
           weights: const [1, 9, 2],
           rows: missed,
+        ),
+        DeckTable(
+          title: 'Item analysis',
+          note: 'Difficulty is the share who got it right; discrimination compares the top third of iRAT scores with the bottom third',
+          head: const ['Q', 'Question', 'Diff.', 'Disc.', 'Key', 'Picked'],
+          right: const [true, false, true, true, false, false],
+          weights: const [1, 9, 2, 2, 2, 6],
+          rows: itemRows,
         ),
         DeckTable(
           title: 'Per-student marks',
