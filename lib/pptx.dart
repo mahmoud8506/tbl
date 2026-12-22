@@ -144,9 +144,9 @@ const _slideW = 12192000;
 const _slideH = 6858000;
 
 String _shapeText(int id, String name, int x, int y, int w, int h, List<String> paragraphs,
-    {int size = 2000, bool bold = false, String align = 'l', String color = '111827'}) {
+    {int size = 2000, bool bold = false, String align = 'l', String color = '111827', String? font}) {
   final paras = paragraphs.map((t) => '<a:p><a:pPr algn="$align"/><a:r><a:rPr lang="en-US" sz="$size" b="${bold ? 1 : 0}" dirty="0">'
-      '<a:solidFill><a:srgbClr val="$color"/></a:solidFill></a:rPr><a:t>${_esc(t)}</a:t></a:r></a:p>').join();
+      '<a:solidFill><a:srgbClr val="$color"/></a:solidFill>${font == null ? '' : '<a:latin typeface="$font"/>'}</a:rPr><a:t>${_esc(t)}</a:t></a:r></a:p>').join();
   return '<p:sp><p:nvSpPr><p:cNvPr id="$id" name="$name"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>'
       '<p:spPr><a:xfrm><a:off x="$x" y="$y"/><a:ext cx="$w" cy="$h"/></a:xfrm>'
       '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr>'
@@ -242,6 +242,46 @@ String _answerKeySlide(List<DeckQuestion> questions, String header) {
   }
   b.write(_shapeText(id++, 'KeyLeft', 731520, 1737360, 5100000, 4400000, left, size: 1500, color: '111827'));
   b.write(_shapeText(id++, 'KeyRight', 6300000, 1737360, 5100000, 4400000, right, size: 1500, color: '111827'));
+  return _slide(b.toString());
+}
+
+/// One table of the end-of-session report.
+class DeckTable {
+  final String title;
+  final String note;
+  final List<String> rows; // already formatted, first row is the header
+  const DeckTable({required this.title, this.note = '', required this.rows});
+}
+
+/// The end-of-session report: a cover and one clean slide per table.
+Uint8List buildReportDeck({
+  required String title,
+  required String subtitle,
+  required String date,
+  required List<DeckTable> tables,
+}) {
+  final slides = <String>[_coverSlide(title, subtitle, date)];
+  for (final t in tables) {
+    slides.add(_tableSlide(t, subtitle));
+  }
+  return _package(slides);
+}
+
+String _tableSlide(DeckTable table, String header) {
+  final b = StringBuffer();
+  var id = 2;
+  b.write(_shapeText(id++, 'Header', 609600, 274320, 8000000, 400000, [header], size: 1200, color: 'A5B4FC'));
+  b.write(_shapeText(id++, 'Title', 609600, 731520, 10972800, 600000, [table.title], size: 2800, bold: true, color: 'FFFFFF'));
+  if (table.note.isNotEmpty) {
+    b.write(_shapeText(id++, 'Note', 609600, 1280160, 10972800, 400000, [table.note], size: 1300, color: 'C7D2FE'));
+  }
+  const top = 1737360;
+  const height = 4389120;
+  b.write(_rect(id++, 548640, top, 11094720, height, 'FFFFFF', radius: '3000'));
+  final body = table.rows;
+  final size = body.length > 18 ? 900 : (body.length > 12 ? 1100 : 1300);
+  b.write(_shapeText(id++, 'Rows', 731520, top + 137160, 10789920, height - 274320, body,
+      size: size, color: '111827', font: 'Consolas'));
   return _slide(b.toString());
 }
 
