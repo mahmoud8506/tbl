@@ -2,6 +2,28 @@ import 'backend.dart';
 
 /// A ready-to-run demo course (CMS 241) so every screen has real content the
 /// first time the app opens.
+Future<void> seedSchedule(Backend b) async {
+  final courses = await b.rawQuery('SELECT id FROM courses ORDER BY id LIMIT 1');
+  final courseId = courses.isEmpty ? null : courses.first['id'] as int?;
+  final lectures = <List<String>>[
+    ['Saturday', '09:00', '10:30', 'Cardiac output & blood pressure', 'Lecture hall 3', 'Mansoura University · Faculty of Medicine'],
+    ['Sunday', '11:00', '12:30', 'Respiratory physiology', 'Lecture hall 1', 'Mansoura University · Faculty of Medicine'],
+    ['Tuesday', '09:00', '10:30', 'Cardiovascular pharmacology', 'Lecture hall 3', 'Mansoura University · Faculty of Medicine'],
+    ['Thursday', '13:00', '14:30', 'TBL session — readiness and application', 'Small group room B', 'Mansoura University · Faculty of Medicine'],
+  ];
+  for (final l in lectures) {
+    await b.insert('schedule_items', {
+      'course_id': courseId,
+      'day': l[0],
+      'start_time': l[1],
+      'end_time': l[2],
+      'topic': l[3],
+      'place': l[4],
+      'university': l[5],
+    });
+  }
+}
+
 Future<void> seedDatabase(Backend b) async {
   final now = DateTime.now().toIso8601String();
 

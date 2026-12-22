@@ -72,7 +72,15 @@ class Db {
     for (final sql in schema) {
       await b.execute(sql);
     }
-    if (fresh) await seedDatabase(b);
+    if (fresh) {
+      await seedDatabase(b);
+    } else {
+      // A database created before the schedule existed still gets the sample
+      // week, so the schedule screen is not empty.
+      final rows = await b.rawQuery('SELECT COUNT(*) AS n FROM schedule_items');
+      final n = (rows.isEmpty ? 0 : (rows.first['n'] as num?)?.toInt()) ?? 0;
+      if (n == 0) await seedSchedule(b);
+    }
   }
 
   static Future<void> upgrade() async {

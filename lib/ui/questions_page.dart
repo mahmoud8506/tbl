@@ -205,7 +205,7 @@ class _QuestionBankPageState extends State<QuestionBankPage> {
       children: [
         PageHeader(
           title: 'Question bank',
-          subtitle: '${roots.length} questions · ${_questions.length - roots.length} sub-questions',
+          subtitle: '${roots.length} questions · ${_questions.length - roots.length} sub-questions · dbg c=${widget.course?.id} rows=${_questions.length} mods=${_modules.length}',
           actions: [
             OutlinedButton.icon(onPressed: _exportTemplate, icon: const Icon(Icons.description_outlined, size: 17), label: const Text('Template')),
             const SizedBox(width: 8),
