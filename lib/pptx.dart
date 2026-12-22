@@ -67,39 +67,49 @@ String _coverSlide(String title, String subtitle, String date) {
   return _slide(b.toString());
 }
 
-/// How to fill the printed answer sheet, drawn to scale so it reads on a
-/// projector without needing a bitmap of the PDF.
+/// How to fill the printed answer sheet: the actual A4 page with its six
+/// sheets, drawn to scale so it reads on a projector.
 String _answerSheetSlide(String header) {
   final b = StringBuffer();
   var id = 2;
   b.write(_shapeText(id++, 'Header', 609600, 274320, 8000000, 400000, [header], size: 1200, color: 'A5B4FC'));
   b.write(_shapeText(id++, 'Progress', 10000000, 274320, 2000000, 400000, ['Answer sheet'],
       size: 1200, color: 'A5B4FC', align: 'r'));
-  b.write(_shapeText(id++, 'Title', 609600, 731520, 10972800, 600000, ['How to fill the answer sheet'], size: 2800, bold: true, color: 'FFFFFF'));
-  // the sheet itself, drawn as a white card with the two bubble columns
-  const sx = 1645920;
-  const sy = 1554480;
-  const sw = 4023360;
-  const sh = 4754880;
-  b.write(_rect(id++, sx, sy, sw, sh, 'FFFFFF', radius: '3000'));
-  b.write(_shapeText(id++, 'Name', sx + 120000, sy + 120000, sw - 240000, 300000, ['Name: student name'], size: 1000, bold: true));
-  b.write(_shapeText(id++, 'IdTeam', sx + 120000, sy + 400000, sw - 240000, 260000, ['ID: CMS241-01   Team: Team A'], size: 900, color: '4B5563'));
-  b.write(_shapeText(id++, 'Cols', sx + 120000, sy + 720000, sw - 240000, 260000, ['Q      My answer              Team answer'], size: 900, bold: true, color: '111827'));
-  for (var row = 0; row < 6; row++) {
-    final ry = sy + 1050000 + row * 460000;
-    b.write(_shapeText(id++, 'Q$row', sx + 130000, ry, 200000, 200000, ['${row + 1}'], size: 900, color: '111827'));
-    for (var i = 0; i < 5; i++) {
-      b.write(_circle(id++, sx + 330000 + i * 200000, ry, 150000, 'ABCDE'[i]));
-      b.write(_circle(id++, sx + 1520000 + i * 200000, ry, 150000, 'ABCDE'[i]));
+  b.write(_shapeText(id++, 'Title', 609600, 640080, 10972800, 520000, ['How to fill the answer sheet'], size: 2600, bold: true, color: 'FFFFFF'));
+
+  // The printed A4 page: light grey sheet with six white answer sheets on it.
+  const ax = 640080;
+  const ay = 1325880;
+  const aw = 3657600;
+  const ah = 5029200;
+  b.write(_rect(id++, ax, ay, aw, ah, 'E5E7EB', radius: '2000'));
+  const pad = 91440;
+  final cellW = (aw - pad * 3) ~/ 2;
+  final cellH = (ah - pad * 4) ~/ 3;
+  for (var slot = 0; slot < 6; slot++) {
+    final col = slot % 2;
+    final row = slot ~/ 2;
+    final cx = ax + pad + col * (cellW + pad);
+    final cy = ay + pad + row * (cellH + pad);
+    b.write(_rect(id++, cx, cy, cellW, cellH, 'FFFFFF'));
+    b.write(_shapeText(id++, 'Sheet$slot', cx + 40000, cy + 40000, cellW - 80000, 160000, ['Name: …    Team: …'], size: 500, color: '4B5563'));
+    for (var r = 0; r < 5; r++) {
+      final ry = cy + 220000 + r * 190000;
+      b.write(_shapeText(id++, 'N$slot$r', cx + 45000, ry, 120000, 120000, ['${r + 1}'], size: 500, color: '6B7280'));
+      for (var i = 0; i < 5; i++) {
+        b.write(_circle(id++, cx + 165000 + i * 105000, ry, 70000, 'ABCDE'[i]));
+        b.write(_circle(id++, cx + 790000 + i * 105000, ry, 70000, 'ABCDE'[i]));
+      }
     }
   }
-  // the instruction beside the sheet
-  const tx = 5943600;
-  b.write(_shapeText(id++, 'Step1', tx, 1828800, 5600000, 400000, ['1. Fill one bubble in My answer for every question.'], size: 1600, bold: true, color: 'FFFFFF'));
-  b.write(_shapeText(id++, 'Step2', tx, 2360000, 5600000, 400000, ['2. The team agrees on one answer and fills one bubble in Team answer.'], size: 1600, bold: true, color: 'FFFFFF'));
-  b.write(_shapeText(id++, 'Step3', tx, 2900000, 5600000, 400000, ['3. Write your name, your ID and your team on the top line.'], size: 1600, bold: true, color: 'FFFFFF'));
-  b.write(_shapeText(id++, 'Step4', tx, 3440000, 5600000, 900000, ['4. Hand the sheet in at the end of the readiness test. Your teacher enters the answers.'], size: 1400, color: 'C7D2FE'));
-  b.write(_shapeText(id++, 'Print', tx, 4500000, 5600000, 600000, ['Six sheets print on one A4 page.'], size: 1200, color: '9CA3AF'));
+
+  // the instructions beside the page
+  const tx = 4754880;
+  b.write(_shapeText(id++, 'Step1', tx, 1600200, 6500000, 380000, ['1. Fill one bubble in My answer for every question.'], size: 1600, bold: true, color: 'FFFFFF'));
+  b.write(_shapeText(id++, 'Step2', tx, 2080000, 6500000, 380000, ['2. The team agrees on one answer and fills one bubble in Team answer.'], size: 1600, bold: true, color: 'FFFFFF'));
+  b.write(_shapeText(id++, 'Step3', tx, 2560000, 6500000, 380000, ['3. Write your name, your ID and your team on the top line.'], size: 1600, bold: true, color: 'FFFFFF'));
+  b.write(_shapeText(id++, 'Step4', tx, 3040000, 6500000, 800000, ['4. Hand the sheet in at the end of the readiness test. Your teacher enters the answers.'], size: 1400, color: 'C7D2FE'));
+  b.write(_shapeText(id++, 'Print', tx, 4000000, 6500000, 600000, ['This is one A4 page: six students per page.'], size: 1300, color: '9CA3AF'));
   return _slide(b.toString());
 }
 
