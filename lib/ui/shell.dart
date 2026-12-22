@@ -12,6 +12,7 @@ import 'session_page.dart';
 import 'settings_page.dart';
 import 'students_page.dart';
 import 'teams_page.dart';
+import 'widgets.dart';
 
 /// The teacher console: dark sidebar, white cards on a light canvas.
 class AppShell extends StatefulWidget {
@@ -46,14 +47,25 @@ class _AppShellState extends State<AppShell> {
     _load();
   }
 
+  String? _error;
+
   Future<void> _load() async {
-    final courses = await Db.courses();
-    if (!mounted) return;
-    setState(() {
-      _courses = courses;
-      _course = courses.isEmpty ? null : (_course ?? courses.first);
-      _ready = true;
-    });
+    try {
+      final courses = await Db.courses().timeout(const Duration(seconds: 25));
+      if (!mounted) return;
+      setState(() {
+        _courses = courses;
+        _course = courses.isEmpty ? null : (_course ?? courses.first);
+        _ready = true;
+        _error = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _ready = true;
+        _error = '${Db.lastError ?? e}';
+      });
+    }
   }
 
   Widget _page() {
@@ -182,9 +194,35 @@ class _AppShellState extends State<AppShell> {
             child: SafeArea(
               child: SingleChildScrollView(
                 padding: EdgeInsets.symmetric(horizontal: wide ? 28 : 16, vertical: 22),
-                child: _ready
-                    ? _page()
-                    : const Padding(padding: EdgeInsets.only(top: 80), child: Center(child: CircularProgressIndicator())),
+                child: !_ready
+                    ? const Padding(padding: EdgeInsets.only(top: 80), child: Center(child: CircularProgressIndicator()))
+                    : _error != null
+                        ? AppCard(
+                            title: 'The database could not be opened',
+                            subtitle: 'Your data is safe; the app needs another try',
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                SelectableText(_error!, style: const TextStyle(fontSize: 12.5, color: T.red)),
+                                const SizedBox(height: 14),
+                                Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: FilledButton.icon(
+                                    onPressed: () {
+                                      setState(() {
+                                        _ready = false;
+                                        _error = null;
+                                      });
+                                      _load();
+                                    },
+                                    icon: const Icon(Icons.refresh, size: 17),
+                                    label: const Text('Try again'),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          )
+                        : _page(),
               ),
             ),
           ),

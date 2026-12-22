@@ -13,22 +13,35 @@ import 'seed.dart';
 class Db {
   static Backend? _b;
   static Future<Backend>? _opening;
+
+  /// The last startup problem, so a screen can show it instead of spinning.
+  static String? lastError;
   static const dbName = 'tbl.db';
   static const schemaVersion = 1;
 
   static Future<Backend> backend() async {
     final existing = _b;
     if (existing != null) return existing;
-    // Open the database once, even when several screens ask at the same
-    // moment: a second backend would be a second, empty database.
-    return _opening ??= _open();
+    final opening = _opening;
+    if (opening != null) return opening;
+    final future = _open();
+    _opening = future;
+    try {
+      return await future;
+    } catch (e) {
+      // Let the next attempt try again instead of handing every caller the
+      // same failed future.
+      _opening = null;
+      lastError = '$e';
+      rethrow;
+    }
   }
 
   static Future<Backend> _open() async {
-
     final bridge = await findBridge();
     if (bridge != null) {
-      await _ensureSchema(bridge);
+      await _createTablesOn(bridge);
+      await _seedIfNeeded(bridge);
       _b = bridge;
       return bridge;
     }
@@ -39,16 +52,20 @@ class Db {
       databaseFactory = databaseFactoryFfiWeb;
       db = await databaseFactory.openDatabase(
         dbName,
-        options: OpenDatabaseOptions(version: schemaVersion, onConfigure: _configure, onCreate: _create),
+        options: OpenDatabaseOptions(version: schemaVersion, onConfigure: _configure, onCreate: _createTables),
       );
       label = 'Browser storage for this address (tbl.db, sqlite3 wasm)';
     } else {
       final dir = await getDatabasesPath();
       final path = p.join(dir, dbName);
-      db = await openDatabase(path, version: schemaVersion, onConfigure: _configure, onCreate: _create);
+      db = await openDatabase(path, version: schemaVersion, onConfigure: _configure, onCreate: _createTables);
       label = path;
     }
     final b = SqfliteBackend(db, label);
+    // Seeding runs after the database is open. Doing ~150 inserts inside
+    // onCreate keeps the open transaction busy and is what made the phone sit
+    // on the loading spinner.
+    await _seedIfNeeded(b);
     _b = b;
     return b;
   }
@@ -57,37 +74,44 @@ class Db {
     await db.execute('PRAGMA foreign_keys = ON');
   }
 
-  static Future<void> _create(Database db, int version) async {
+  static Future<void> _createTables(Database db, int version) async {
     final batch = db.batch();
     for (final sql in schema) {
       batch.execute(sql);
     }
     await batch.commit(noResult: true);
-    await seedDatabase(SqfliteBackend(db, dbName));
   }
 
-  static Future<void> _ensureSchema(Backend b) async {
-    final rows = await b.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name='courses'");
-    final fresh = rows.isEmpty;
+  static Future<void> _createTablesOn(Backend b) async {
     for (final sql in schema) {
       await b.execute(sql);
     }
-    if (fresh) {
-      await seedDatabase(b);
-    } else {
-      // A database created before the schedule existed still gets the sample
-      // week, so the schedule screen is not empty.
-      final rows = await b.rawQuery('SELECT COUNT(*) AS n FROM schedule_items');
-      final n = (rows.isEmpty ? 0 : (rows.first['n'] as num?)?.toInt()) ?? 0;
-      if (n == 0) await seedSchedule(b);
+  }
+
+  /// Puts the sample course in an empty database. Never blocks opening: a
+  /// failure is recorded and the app still starts.
+  static Future<void> _seedIfNeeded(Backend b) async {
+    try {
+      final courses = await b.rawQuery('SELECT COUNT(*) AS n FROM courses');
+      final n = (courses.isEmpty ? 0 : (courses.first['n'] as num?)?.toInt()) ?? 0;
+      if (n == 0) {
+        await seedDatabase(b);
+      } else {
+        final rows = await b.rawQuery('SELECT COUNT(*) AS n FROM schedule_items');
+        final s = (rows.isEmpty ? 0 : (rows.first['n'] as num?)?.toInt()) ?? 0;
+        if (s == 0) await seedSchedule(b);
+      }
+    } catch (e) {
+      lastError = 'seed: $e';
+      try {
+        await b.rawQuery('INSERT OR REPLACE INTO app_meta(key, value) VALUES(?, ?)', ['seed_error', '$e']);
+      } catch (_) {}
     }
   }
 
   static Future<void> upgrade() async {
     final b = await backend();
-    for (final sql in schema) {
-      await b.execute(sql);
-    }
+    await _createTablesOn(b);
   }
 
   static Future<List<Map<String, Object?>>> q(String sql, [List<Object?>? args]) async {
