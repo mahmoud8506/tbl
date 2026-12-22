@@ -1,9 +1,15 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 
+import '../db.dart';
+import '../grading.dart';
+import '../models.dart';
 import '../theme.dart';
+import 'widgets.dart';
 
-/// Student side: join with a session code, answer, then see the result.
-/// The full flow is being built; the join screen already works.
+/// Student side: join with a session code, answer the readiness test, rate the
+/// team, then see the score.
 class StudentJoinPage extends StatefulWidget {
   const StudentJoinPage({super.key});
 
@@ -13,13 +19,48 @@ class StudentJoinPage extends StatefulWidget {
 
 class _StudentJoinPageState extends State<StudentJoinPage> {
   final _code = TextEditingController();
-  final _name = TextEditingController();
+  TblSession? _session;
+  List<Student> _students = const [];
+  Student? _student;
+  String? _error;
+  bool _busy = false;
 
   @override
   void dispose() {
     _code.dispose();
-    _name.dispose();
     super.dispose();
+  }
+
+  Future<void> _find() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final code = _code.text.trim().toUpperCase();
+    final rows = await Db.q('SELECT * FROM sessions WHERE UPPER(attendance_code) = ? ORDER BY id DESC LIMIT 1', [code]);
+    if (rows.isEmpty) {
+      setState(() {
+        _busy = false;
+        _error = 'No session with that code. Ask your teacher for the code on the board.';
+      });
+      return;
+    }
+    final session = TblSession.from(rows.first);
+    final students = await Db.courseStudents(session.courseId);
+    setState(() {
+      _busy = false;
+      _session = session;
+      _students = students;
+    });
+  }
+
+  Future<void> _join() async {
+    final s = _session;
+    final st = _student;
+    if (s == null || st == null) return;
+    await Db.checkIn(s.id, st.id, method: 'code');
+    if (!mounted) return;
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => StudentHomePage(sessionId: s.id, student: st)));
   }
 
   @override
@@ -28,26 +69,221 @@ class _StudentJoinPageState extends State<StudentJoinPage> {
       backgroundColor: T.canvas,
       appBar: AppBar(backgroundColor: Colors.white, elevation: 0, title: const Text('Join a session', style: TextStyle(color: T.ink, fontSize: 16, fontWeight: FontWeight.w600))),
       body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Container(
-            padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: T.border)),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Container(
+              padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: T.border)),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text('Session code', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: T.inkSoft)),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: _code,
+                    textCapitalization: TextCapitalization.characters,
+                    decoration: const InputDecoration(hintText: 'e.g. CMS241'),
+                    onSubmitted: (_) => _find(),
+                  ),
+                  if (_session == null) ...[
+                    const SizedBox(height: 16),
+                    FilledButton(onPressed: _busy ? null : _find, child: Text(_busy ? 'Looking…' : 'Find session')),
+                    if (_error != null) ...[
+                      const SizedBox(height: 12),
+                      Text(_error!, style: const TextStyle(fontSize: 12.5, color: T.red)),
+                    ],
+                  ] else ...[
+                    const SizedBox(height: 14),
+                    Pill('${_session!.title} · ${_session!.date}', color: T.green, bg: T.greenSoft, icon: Icons.event_available),
+                    const SizedBox(height: 16),
+                    const Text('Your name', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: T.inkSoft)),
+                    const SizedBox(height: 6),
+                    DropdownButtonFormField<int>(
+                      initialValue: _student?.id,
+                      decoration: const InputDecoration(hintText: 'Choose your name'),
+                      items: [for (final s in _students) DropdownMenuItem(value: s.id, child: Text('${s.name} · ${s.number}'))],
+                      onChanged: (v) => setState(() => _student = _students.firstWhere((e) => e.id == v)),
+                    ),
+                    const SizedBox(height: 16),
+                    FilledButton(onPressed: _student == null ? null : _join, child: const Text('Check in and continue')),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class StudentHomePage extends StatefulWidget {
+  final int sessionId;
+  final Student student;
+  const StudentHomePage({super.key, required this.sessionId, required this.student});
+
+  @override
+  State<StudentHomePage> createState() => _StudentHomePageState();
+}
+
+class _StudentHomePageState extends State<StudentHomePage> {
+  TblSession? _session;
+  List<Step> _steps = const [];
+  List<Question> _questions = const [];
+  Map<int, String> _answers = {};
+  List<Student> _teammates = const [];
+  Team? _team;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final session = await Db.session(widget.sessionId);
+    final steps = await Db.steps(widget.sessionId);
+    final all = await Db.sessionQuestions(widget.sessionId);
+    final teamOf = await Db.teamOfStudent(widget.sessionId);
+    final teamId = teamOf[widget.student.id];
+    Team? team;
+    List<Student> teammates = const [];
+    if (teamId != null) {
+      final teams = await Db.teams(widget.sessionId);
+      team = teams.where((t) => t.id == teamId).firstOrNull;
+      teammates = (await Db.teamMembers(teamId)).where((s) => s.id != widget.student.id).toList();
+    }
+    if (!mounted) return;
+    setState(() {
+      _session = session;
+      _steps = steps;
+      _questions = all;
+      _team = team;
+      _teammates = teammates;
+      _loading = false;
+    });
+  }
+
+  Step? get _current {
+    if (_steps.isEmpty) return null;
+    final i = (_session?.currentStep ?? 0).clamp(0, _steps.length - 1);
+    return _steps[i];
+  }
+
+  Future<void> _submit(Question q, String answer) async {
+    final step = _current;
+    if (step == null || answer.trim().isEmpty) return;
+    final options = await Db.options(q.id);
+    final result = gradeAnswer(q, options, answer);
+    final phase = step.kind == 'trat' ? 'trat' : 'irat';
+    if (phase == 'trat') {
+      final teamId = _team?.id;
+      if (teamId == null) return;
+      final existing = await Db.q('SELECT id FROM team_responses WHERE session_id = ? AND question_id = ? AND team_id = ? AND phase = ?', [widget.sessionId, q.id, teamId, 'trat']);
+      if (existing.isEmpty) {
+        await Db.insert('team_responses', {
+          'session_id': widget.sessionId,
+          'question_id': q.id,
+          'team_id': teamId,
+          'phase': 'trat',
+          'answer': answer,
+          'is_correct': result.correct ? 1 : 0,
+          'score': result.score,
+          'submitted_by': widget.student.id,
+          'submitted_at': DateTime.now().toIso8601String(),
+        });
+      }
+    } else {
+      await Db.exec(
+        'INSERT OR REPLACE INTO responses(session_id, question_id, student_id, team_id, phase, answer, is_correct, score, submitted_at) VALUES(?,?,?,?,?,?,?,?,?)',
+        [widget.sessionId, q.id, widget.student.id, _team?.id, phase, answer, result.correct ? 1 : 0, result.score, DateTime.now().toIso8601String()],
+      );
+    }
+    setState(() => _answers[q.id] = answer);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result.correct ? 'Answer saved — correct' : 'Answer saved')));
+  }
+
+  Future<void> _rate(Student teammate, int score) async {
+    await Db.exec(
+      'INSERT OR REPLACE INTO peer_ratings(session_id, rater_id, ratee_id, score, comment, created_at) VALUES(?,?,?,?,?,?)',
+      [widget.sessionId, widget.student.id, teammate.id, score, '', DateTime.now().toIso8601String()],
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Rated ${teammate.name}')));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    final step = _current;
+    final quiz = step != null && step.isQuiz;
+    return Scaffold(
+      backgroundColor: T.canvas,
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        elevation: 0,
+        title: Text('${widget.student.name} · ${_team?.name ?? 'no team'}', style: const TextStyle(color: T.ink, fontSize: 15, fontWeight: FontWeight.w600)),
+        actions: [Padding(padding: const EdgeInsets.only(right: 14), child: Center(child: Pill(step?.title ?? 'Waiting', color: T.indigo, bg: T.indigoSoft))],
+        ),
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(18),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
             child: Column(
-              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text('Session code', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: T.inkSoft)),
-                const SizedBox(height: 6),
-                TextField(controller: _code, textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(hintText: 'e.g. CMS241')),
-                const SizedBox(height: 14),
-                const Text('Your name', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: T.inkSoft)),
-                const SizedBox(height: 6),
-                TextField(controller: _name, decoration: const InputDecoration(hintText: 'As registered in the course')),
-                const SizedBox(height: 18),
-                FilledButton(onPressed: () {}, child: const Text('Continue')),
-                const SizedBox(height: 10),
-                const Text('The answering and result screens are next in the build.', style: TextStyle(fontSize: 11.5, color: T.faint), textAlign: TextAlign.center),
+                if (step == null)
+                  const AppCard(child: EmptyState(icon: Icons.hourglass_empty, title: 'The session has not started', text: 'Your teacher will open the first step.')),
+                if (step != null && !quiz && step.kind != 'peer')
+                  AppCard(
+                    title: step.title,
+                    child: const EmptyState(icon: Icons.groups_2_outlined, title: 'Follow your teacher', text: 'This step is run in class. The readiness questions open in the iRAT and tRAT steps.'),
+                  ),
+                if (step != null && step.kind == 'peer')
+                  AppCard(
+                    title: 'Rate your team',
+                    subtitle: 'How well did each teammate contribute?',
+                    child: Column(
+                      children: [
+                        for (final mate in _teammates)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: Row(
+                              children: [
+                                Avatar(mate.initials, size: 30),
+                                const SizedBox(width: 10),
+                                Expanded(child: Text(mate.name, style: const TextStyle(fontSize: 12.8, color: T.inkSoft))),
+                                for (var i = 1; i <= 5; i++)
+                                  IconButton(
+                                    onPressed: () => _rate(mate, i),
+                                    icon: const Icon(Icons.star_border, size: 18, color: T.amber),
+                                    tooltip: '$i',
+                                  ),
+                              ],
+                            ),
+                          ),
+                        if (_teammates.isEmpty) const Text('You are not in a team yet.', style: TextStyle(fontSize: 12.5, color: T.muted)),
+                      ],
+                    ),
+                  ),
+                if (quiz)
+                  for (var i = 0; i < _questions.length; i++)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 14),
+                      child: AnswerCard(
+                        index: i + 1,
+                        question: _questions[i],
+                        answer: _answers[_questions[i].id],
+                        onSubmit: (value) => _submit(_questions[i], value),
+                      ),
+                    ),
               ],
             ),
           ),
@@ -56,3 +292,232 @@ class _StudentJoinPageState extends State<StudentJoinPage> {
     );
   }
 }
+
+/// One question with the right input for its type.
+class AnswerCard extends StatefulWidget {
+  final int index;
+  final Question question;
+  final String? answer;
+  final Future<void> Function(String) onSubmit;
+  const AnswerCard({super.key, required this.index, required this.question, required this.onSubmit, this.answer});
+
+  @override
+  State<AnswerCard> createState() => _AnswerCardState();
+}
+
+class _AnswerCardState extends State<AnswerCard> {
+  List<Option> _options = const [];
+  String _value = '';
+  final _text = TextEditingController();
+  final List<int> _order = [];
+  final Map<String, int> _pairs = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _value = widget.answer ?? '';
+    _text.text = widget.answer ?? '';
+    _load();
+  }
+
+  Future<void> _load() async {
+    final options = await Db.options(widget.question.id);
+    if (!mounted) return;
+    setState(() {
+      _options = options;
+      _order
+        ..clear()
+        ..addAll(List.generate(options.length, (i) => i));
+    });
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  Widget _body() {
+    final q = widget.question;
+    switch (q.type) {
+      case 'mcq':
+      case 'tf':
+        final opts = q.type == 'tf' && _options.isEmpty
+            ? [Option(0, q.id, 'T', 'True', true), Option(1, q.id, 'F', 'False', false)]
+            : _options;
+        return Column(
+          children: [
+            for (final o in opts)
+              RadioListTile<String>(
+                value: o.label,
+                groupValue: _value,
+                onChanged: (v) => setState(() => _value = v ?? ''),
+                dense: true,
+                title: Text('${o.label}. ${o.text}', style: const TextStyle(fontSize: 13)),
+              ),
+          ],
+        );
+      case 'multi':
+        final selected = _value.split(',').where((e) => e.isNotEmpty).toSet();
+        return Column(
+          children: [
+            for (final o in _options)
+              CheckboxListTile(
+                value: selected.contains(o.label),
+                onChanged: (v) => setState(() {
+                  if (v == true) {
+                    selected.add(o.label);
+                  } else {
+                    selected.remove(o.label);
+                  }
+                  _value = selected.toList()..sort();
+                  _value = selected.join(',');
+                }),
+                dense: true,
+                title: Text('${o.label}. ${o.text}', style: const TextStyle(fontSize: 13)),
+              ),
+          ],
+        );
+      case 'ordering':
+        return Column(
+          children: [
+            for (var i = 0; i < _order.length; i++)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(
+                  children: [
+                    Text('${i + 1}.', style: const TextStyle(fontSize: 12, color: T.faint)),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(_options[_order[i]].text, style: const TextStyle(fontSize: 13, color: T.inkSoft))),
+                    IconButton(
+                      icon: const Icon(Icons.arrow_upward, size: 16),
+                      onPressed: i == 0
+                          ? null
+                          : () => setState(() {
+                                final v = _order.removeAt(i);
+                                _order.insert(i - 1, v);
+                              }),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.arrow_downward, size: 16),
+                      onPressed: i == _order.length - 1
+                          ? null
+                          : () => setState(() {
+                                final v = _order.removeAt(i);
+                                _order.insert(i + 1, v);
+                              }),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        );
+      case 'matching':
+        return Column(
+          children: [
+            for (final o in _options)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(
+                  children: [
+                    Expanded(flex: 2, child: Text(o.text, style: const TextStyle(fontSize: 13, color: T.inkSoft))),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      flex: 2,
+                      child: DropdownButtonFormField<int>(
+                        initialValue: _pairs[o.label],
+                        decoration: const InputDecoration(hintText: 'Match'),
+                        items: [
+                          for (var i = 0; i < _options.length; i++)
+                            DropdownMenuItem(value: i + 1, child: Text('${i + 1}. ${_options[i].pair}', overflow: TextOverflow.ellipsis)),
+                        ],
+                        onChanged: (v) => setState(() {
+                          _pairs[o.label] = v ?? 0;
+                          _value = _pairs.entries.map((e) => '${e.key}=${e.value}').join(',');
+                        }),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        );
+      case 'numeric':
+      case 'short':
+        return TextField(
+          controller: _text,
+          keyboardType: q.type == 'numeric' ? TextInputType.number : TextInputType.text,
+          decoration: const InputDecoration(hintText: 'Your answer'),
+          onChanged: (v) => _value = v,
+        );
+      case 'essay':
+        return TextField(
+          controller: _text,
+          maxLines: 4,
+          decoration: const InputDecoration(hintText: 'Write your answer'),
+          onChanged: (v) => _value = v,
+        );
+      case 'image':
+        return GestureDetector(
+          onTapDown: (details) {
+            final box = context.findRenderObject() as RenderBox?;
+            if (box == null) return;
+            final size = box.size;
+            final x = (details.localPosition.dx / size.width).clamp(0.0, 1.0);
+            final y = (details.localPosition.dy / size.height).clamp(0.0, 1.0);
+            setState(() => _value = '${x.toStringAsFixed(3)},${y.toStringAsFixed(3)}');
+          },
+          child: Container(
+            height: 220,
+            decoration: BoxDecoration(color: const Color(0xFFF1F2F6), borderRadius: BorderRadius.circular(10)),
+            child: Center(
+              child: q.image.isEmpty
+                  ? const Text('Image question', style: TextStyle(fontSize: 12.5, color: T.muted))
+                  : (_value.isEmpty
+                      ? const Text('Tap the correct point on the image', style: TextStyle(fontSize: 12.5, color: T.muted))
+                      : Text('Point: $_value', style: const TextStyle(fontSize: 13, color: T.ink))),
+            ),
+          ),
+        );
+      default:
+        return const Text('This question is answered with your teacher.', style: TextStyle(fontSize: 12.5, color: T.muted));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final q = widget.question;
+    return AppCard(
+      title: 'Q${widget.index} · ${questionTypesLabel(q.type)}',
+      subtitle: q.stem,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _body(),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              if (widget.answer != null) const Pill('Saved', color: T.green, bg: T.greenSoft, icon: Icons.check),
+              const Spacer(),
+              FilledButton(onPressed: _value.trim().isEmpty ? null : () => widget.onSubmit(_value), child: Text(widget.answer == null ? 'Submit' : 'Update')),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+String questionTypesLabel(String type) => const {
+      'mcq': 'MCQ',
+      'multi': 'Multiple response',
+      'tf': 'True / False',
+      'essay': 'Essay',
+      'short': 'Short answer',
+      'numeric': 'Numeric',
+      'ordering': 'Ordering',
+      'matching': 'Matching',
+      'image': 'Image',
+      'case': 'Case',
+    }[type] ??
+    type;

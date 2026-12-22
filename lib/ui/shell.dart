@@ -5,9 +5,10 @@ import '../models.dart';
 import '../theme.dart';
 import 'courses_page.dart';
 import 'dashboard.dart';
-import 'placeholder.dart';
 import 'questions_page.dart';
+import 'results_page.dart';
 import 'session_page.dart';
+import 'settings_page.dart';
 import 'students_page.dart';
 import 'teams_page.dart';
 
@@ -66,9 +67,9 @@ class _AppShellState extends State<AppShell> {
       case 5:
         return QuestionBankPage(course: c);
       case 6:
-        return const PlaceholderPage(title: 'Results', text: 'iRAT against tRAT, team averages, peer ratings and the session Excel report.', icon: Icons.insights_outlined);
+        return ResultsPage(course: c);
       default:
-        return const PlaceholderPage(title: 'Settings', text: 'Where the database file lives, backup and export.', icon: Icons.settings_outlined);
+        return const SettingsPage();
     }
   }
 

@@ -1,0 +1,295 @@
+import 'package:flutter/material.dart';
+
+import '../db.dart';
+import '../models.dart';
+import '../save_file.dart';
+import '../theme.dart';
+import '../xlsx.dart';
+import 'widgets.dart';
+
+class ResultsPage extends StatefulWidget {
+  final Course? course;
+  const ResultsPage({super.key, this.course});
+
+  @override
+  State<ResultsPage> createState() => _ResultsPageState();
+}
+
+class _ResultsPageState extends State<ResultsPage> {
+  List<TblSession> _sessions = const [];
+  TblSession? _session;
+  List<Question> _questions = const [];
+  List<Student> _students = const [];
+  List<Team> _teams = const [];
+  Map<int, int> _teamOf = {};
+  Map<int, double> _irat = {};
+  Map<int, double> _trat = {};
+  Map<int, double> _peer = {};
+  Map<int, double> _questionIrat = {};
+  Map<int, double> _questionTrat = {};
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final c = widget.course;
+    if (c == null) {
+      setState(() => _loading = false);
+      return;
+    }
+    final sessions = await Db.sessions(courseId: c.id);
+    final session = _session ?? (sessions.isEmpty ? null : sessions.first);
+    if (session == null) {
+      setState(() {
+        _sessions = sessions;
+        _loading = false;
+      });
+      return;
+    }
+    final questions = await Db.sessionQuestions(session.id);
+    final students = await Db.courseStudents(c.id);
+    final teams = await Db.teams(session.id);
+    final teamOf = await Db.teamOfStudent(session.id);
+    final iratRows = await Db.q(
+      'SELECT student_id, SUM(score) AS s FROM responses WHERE session_id = ? AND phase = ? GROUP BY student_id',
+      [session.id, 'irat'],
+    );
+    final irat = {for (final r in iratRows) (r['student_id'] as int): ((r['s'] as num?) ?? 0).toDouble()};
+    final tratRows = await Db.q(
+      'SELECT team_id, SUM(score) AS s FROM team_responses WHERE session_id = ? AND phase = ? GROUP BY team_id',
+      [session.id, 'trat'],
+    );
+    final trat = {for (final r in tratRows) (r['team_id'] as int): ((r['s'] as num?) ?? 0).toDouble()};
+    final peerRows = await Db.q(
+      'SELECT ratee_id, AVG(score) AS a FROM peer_ratings WHERE session_id = ? GROUP BY ratee_id',
+      [session.id],
+    );
+    final peer = {for (final r in peerRows) (r['ratee_id'] as int): ((r['a'] as num?) ?? 0).toDouble()};
+    final qiRows = await Db.q(
+      'SELECT question_id, AVG(score) AS a FROM responses WHERE session_id = ? AND phase = ? GROUP BY question_id',
+      [session.id, 'irat'],
+    );
+    final qtRows = await Db.q(
+      'SELECT question_id, AVG(score) AS a FROM team_responses WHERE session_id = ? AND phase = ? GROUP BY question_id',
+      [session.id, 'trat'],
+    );
+    if (!mounted) return;
+    setState(() {
+      _sessions = sessions;
+      _session = session;
+      _questions = questions;
+      _students = students;
+      _teams = teams;
+      _teamOf = teamOf;
+      _irat = irat;
+      _trat = trat;
+      _peer = peer;
+      _questionIrat = {for (final r in qiRows) (r['question_id'] as int): ((r['a'] as num?) ?? 0).toDouble()};
+      _questionTrat = {for (final r in qtRows) (r['question_id'] as int): ((r['a'] as num?) ?? 0).toDouble()};
+      _loading = false;
+    });
+  }
+
+  double get _avgIrat {
+    final values = _irat.values.toList();
+    if (values.isEmpty) return 0;
+    return values.reduce((a, b) => a + b) / values.length;
+  }
+
+  double get _avgTrat {
+    final values = _trat.values.toList();
+    if (values.isEmpty) return 0;
+    return values.reduce((a, b) => a + b) / values.length;
+  }
+
+  Future<void> _export() async {
+    final s = _session;
+    if (s == null) return;
+    final studentRows = <List<Object?>>[
+      ['Student', 'Number', 'Team', 'iRAT score', 'Team tRAT score', 'Peer rating'],
+      for (final st in _students)
+        [
+          st.name,
+          st.number,
+          _teams.where((t) => t.id == _teamOf[st.id]).map((t) => t.name).firstOrNull ?? '',
+          (_irat[st.id] ?? 0).toStringAsFixed(2),
+          (_trat[_teamOf[st.id]] ?? 0).toStringAsFixed(2),
+          (_peer[st.id] ?? 0).toStringAsFixed(2),
+        ],
+    ];
+    final questionRows = <List<Object?>>[
+      ['Question', 'Type', 'iRAT % correct', 'tRAT % correct'],
+      for (final q in _questions)
+        [q.stem, q.type, ((_questionIrat[q.id] ?? 0) * 100).toStringAsFixed(0), ((_questionTrat[q.id] ?? 0) * 100).toStringAsFixed(0)],
+    ];
+    final teamRows = <List<Object?>>[
+      ['Team', 'Members', 'tRAT score'],
+      for (final t in _teams) [t.name, '${_teamOf.values.where((e) => e == t.id).length}', (_trat[t.id] ?? 0).toStringAsFixed(2)],
+    ];
+    final bytes = buildXlsx([
+      XlsxSheet('Students', studentRows),
+      XlsxSheet('Questions', questionRows),
+      XlsxSheet('Teams', teamRows),
+    ]);
+    final where = await saveBytes('TBL-session-${s.date}.xlsx', bytes);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Session report saved to $where')));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) return const Padding(padding: EdgeInsets.only(top: 60), child: Center(child: CircularProgressIndicator()));
+    if (widget.course == null) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const PageHeader(title: 'Results'),
+        AppCard(child: EmptyState(icon: Icons.insights_outlined, title: 'No course selected', text: 'Create a course first.')),
+      ]);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        PageHeader(
+          title: 'Results',
+          subtitle: _session == null ? 'No session yet' : _session!.title,
+          actions: [
+            OutlinedButton.icon(onPressed: _export, icon: const Icon(Icons.download_outlined, size: 17), label: const Text('Session Excel')),
+          ],
+        ),
+        if (_sessions.isNotEmpty)
+          AppCard(
+            padding: const EdgeInsets.all(14),
+            child: DropdownButtonFormField<int>(
+              initialValue: _session?.id,
+              decoration: field('Session'),
+              items: [for (final s in _sessions) DropdownMenuItem(value: s.id, child: Text(s.title, overflow: TextOverflow.ellipsis))],
+              onChanged: (v) async {
+                setState(() {
+                  _session = _sessions.firstWhere((e) => e.id == v);
+                  _loading = true;
+                });
+                await _load();
+              },
+            ),
+          ),
+        const SizedBox(height: 16),
+        LayoutBuilder(builder: (context, cons) {
+          final cards = [
+            StatCard(label: 'Students answered (iRAT)', value: '${_irat.length}', icon: Icons.person_outline),
+            StatCard(label: 'Average iRAT', value: _avgIrat.toStringAsFixed(1), icon: Icons.insights_outlined, accent: T.teal, accentBg: T.tealSoft),
+            StatCard(label: 'Average tRAT', value: _avgTrat.toStringAsFixed(1), icon: Icons.groups_2_outlined, accent: T.amber, accentBg: T.amberSoft),
+            StatCard(label: 'Teams', value: '${_teams.length}', icon: Icons.diversity_3_outlined, accent: const Color(0xFFDB2777), accentBg: const Color(0xFFFCE8F3)),
+          ];
+          final perRow = cons.maxWidth > 1000 ? 4 : (cons.maxWidth > 620 ? 2 : 1);
+          final rows = <Widget>[];
+          for (var i = 0; i < cards.length; i += perRow) {
+            final slice = cards.sublist(i, (i + perRow).clamp(0, cards.length));
+            rows.add(Row(children: [
+              for (var j = 0; j < slice.length; j++) ...[
+                Expanded(child: slice[j]),
+                if (j != slice.length - 1) const SizedBox(width: 14),
+              ],
+            ]));
+            if (i + perRow < cards.length) rows.add(const SizedBox(height: 14));
+          }
+          return Column(children: rows);
+        }),
+        const SizedBox(height: 16),
+        AppCard(
+          title: 'iRAT against tRAT',
+          subtitle: 'Individual score next to the team score for the same questions',
+          padding: const EdgeInsets.fromLTRB(10, 10, 10, 12),
+          child: Column(
+            children: [
+              for (final st in _students)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 6),
+                  child: Row(
+                    children: [
+                      Avatar(st.initials, color: st.gender == 'F' ? const Color(0xFFDB2777) : T.indigo, size: 30),
+                      const SizedBox(width: 10),
+                      Expanded(child: Text(st.name, style: const TextStyle(fontSize: 12.8, color: T.inkSoft))),
+                      SizedBox(
+                        width: 80,
+                        child: Text(
+                          _teams.where((t) => t.id == _teamOf[st.id]).map((t) => t.name).firstOrNull ?? '—',
+                          style: const TextStyle(fontSize: 11.5, color: T.muted),
+                        ),
+                      ),
+                      _Score(value: _irat[st.id] ?? 0, total: _questions.length.toDouble()),
+                      const SizedBox(width: 10),
+                      _Score(value: _trat[_teamOf[st.id]] ?? 0, total: _questions.length.toDouble(), color: T.teal),
+                      const SizedBox(width: 10),
+                      SizedBox(
+                        width: 66,
+                        child: Text(
+                          (_peer[st.id] ?? 0) == 0 ? '—' : '${(_peer[st.id] ?? 0).toStringAsFixed(1)} / 5',
+                          style: const TextStyle(fontSize: 11.5, color: T.muted),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              if (_students.isEmpty) const EmptyState(icon: Icons.insights_outlined, title: 'No students', text: 'Add students to the course first.'),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        AppCard(
+          title: 'Question breakdown',
+          subtitle: 'Percent of students who answered correctly',
+          child: Column(
+            children: [
+              for (var i = 0; i < _questions.length; i++)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('${i + 1}.', style: const TextStyle(fontSize: 12, color: T.faint, fontWeight: FontWeight.w700)),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(_questions[i].stem, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: T.inkSoft))),
+                      const SizedBox(width: 8),
+                      SizedBox(width: 60, child: Text('${((_questionIrat[_questions[i].id] ?? 0) * 100).toStringAsFixed(0)}%', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: T.indigo))),
+                      SizedBox(width: 60, child: Text('${((_questionTrat[_questions[i].id] ?? 0) * 100).toStringAsFixed(0)}%', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: T.teal))),
+                    ],
+                  ),
+                ),
+              if (_questions.isEmpty) const Text('No questions in this session.', style: TextStyle(fontSize: 12.5, color: T.muted)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Score extends StatelessWidget {
+  final double value;
+  final double total;
+  final Color color;
+  const _Score({required this.value, required this.total, this.color = T.indigo});
+
+  @override
+  Widget build(BuildContext context) {
+    final pct = total <= 0 ? 0.0 : (value / total).clamp(0.0, 1.0);
+    return SizedBox(
+      width: 92,
+      child: Row(
+        children: [
+          Expanded(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(value: pct, minHeight: 6, backgroundColor: const Color(0xFFF1F2F6), color: color),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text('${value.toStringAsFixed(0)}/${total.toStringAsFixed(0)}', style: const TextStyle(fontSize: 10.5, color: T.muted)),
+        ],
+      ),
+    );
+  }
+}
