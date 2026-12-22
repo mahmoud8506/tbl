@@ -214,6 +214,15 @@ class Db {
       link TEXT,
       created_at TEXT NOT NULL
     )''',
+    '''CREATE TABLE IF NOT EXISTS session_materials(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      kind TEXT NOT NULL DEFAULT 'note',
+      body TEXT,
+      link TEXT,
+      created_at TEXT NOT NULL
+    )''',
     '''CREATE TABLE IF NOT EXISTS module_students(
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       module_id INTEGER NOT NULL REFERENCES modules(id) ON DELETE CASCADE,
@@ -362,6 +371,7 @@ class Db {
     )''',
     'CREATE INDEX IF NOT EXISTS idx_modules_course ON modules(course_id)',
     'CREATE INDEX IF NOT EXISTS idx_materials_module ON materials(module_id)',
+    'CREATE INDEX IF NOT EXISTS idx_session_materials ON session_materials(session_id)',
     'CREATE INDEX IF NOT EXISTS idx_module_students ON module_students(module_id, student_id)',
     'CREATE INDEX IF NOT EXISTS idx_enrollments_course ON enrollments(course_id, student_id)',
     'CREATE INDEX IF NOT EXISTS idx_sessions_course ON sessions(course_id, session_date)',
@@ -476,6 +486,20 @@ class Db {
 
   static Future<List<TblSession>> sessionsForModule(int moduleId) async =>
       (await q('SELECT * FROM sessions WHERE module_id = ? ORDER BY session_date, id', [moduleId])).map(TblSession.from).toList();
+
+  /// Material that belongs to one session, not to the whole module.
+  static Future<List<TblMaterial>> sessionMaterials(int sessionId) async => (await q(
+        'SELECT id, session_id AS module_id, title, kind, body, link FROM session_materials WHERE session_id = ? ORDER BY id',
+        [sessionId],
+      ))
+          .map(TblMaterial.from)
+          .toList();
+
+  /// How many materials each session carries, in one query.
+  static Future<Map<int, int>> sessionMaterialCounts() async {
+    final rows = await q('SELECT session_id, COUNT(*) AS n FROM session_materials GROUP BY session_id');
+    return {for (final r in rows) (r['session_id'] as int): ((r['n'] as num?) ?? 0).toInt()};
+  }
 
   /// Every module's sessions in one query, keyed by module id.
   static Future<Map<int, List<TblSession>>> sessionsByModule() async {
@@ -686,6 +710,21 @@ class Db {
       }
     }
     return out;
+  }
+
+  /// The students checked in to a session, by name.
+  static Future<List<Student>> attendeeStudents(int sessionId) async => (await q(
+        'SELECT s.* FROM students s JOIN attendance a ON a.student_id = s.id WHERE a.session_id = ? ORDER BY s.name',
+        [sessionId],
+      ))
+          .map(Student.from)
+          .toList();
+
+  /// Finds a student by their class number, or null.
+  static Future<Student?> studentByNumber(String number) async {
+    if (number.trim().isEmpty) return null;
+    final rows = await q('SELECT * FROM students WHERE student_no = ? LIMIT 1', [number.trim()]);
+    return rows.isEmpty ? null : Student.from(rows.first);
   }
 
   static Future<Set<int>> attendees(int sessionId) async {

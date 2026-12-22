@@ -1,8 +1,10 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../db.dart';
 import '../models.dart';
 import '../theme.dart';
+import '../xlsx.dart';
 import 'session_page.dart';
 import 'widgets.dart';
 
@@ -22,6 +24,9 @@ class _SessionStartPageState extends State<SessionStartPage> {
   int _students = 0;
   int _teams = 0;
   int _questions = 0;
+  List<TblMaterial> _materials = const [];
+  List<Student> _attendees = const [];
+  List<Student> _courseStudents = const [];
   bool _loading = true;
   String? _err;
 
@@ -42,6 +47,9 @@ class _SessionStartPageState extends State<SessionStartPage> {
       final students = await Db.count('SELECT COUNT(*) FROM attendance WHERE session_id = ?', [widget.sessionId]);
       final teams = await Db.count('SELECT COUNT(*) FROM teams WHERE session_id = ?', [widget.sessionId]);
       final questions = await Db.count('SELECT COUNT(*) FROM session_questions WHERE session_id = ?', [widget.sessionId]);
+      final materials = await Db.sessionMaterials(widget.sessionId);
+      final attendees = await Db.attendeeStudents(widget.sessionId);
+      final roster = await Db.courseStudents(session.courseId);
       if (!mounted) return;
       setState(() {
         _session = session;
@@ -49,11 +57,159 @@ class _SessionStartPageState extends State<SessionStartPage> {
         _students = students;
         _teams = teams;
         _questions = questions;
+        _materials = materials;
+        _attendees = attendees;
+        _courseStudents = roster;
         _loading = false;
       });
     } catch (e) {
       if (mounted) setState(() { _err = '$e'; _loading = false; });
     }
+  }
+
+  Future<void> _addMaterial() async {
+    final title = TextEditingController();
+    final body = TextEditingController();
+    final link = TextEditingController();
+    var kind = 'note';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          scrollable: true,
+          title: const Text('Material for this session'),
+          content: SizedBox(
+            width: 460,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: title, autofocus: true, decoration: field('Title')),
+                const SizedBox(height: 12),
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(value: 'note', label: Text('Note'), icon: Icon(Icons.notes, size: 16)),
+                    ButtonSegment(value: 'link', label: Text('Link'), icon: Icon(Icons.link, size: 16)),
+                  ],
+                  selected: {kind},
+                  onSelectionChanged: (v) => setLocal(() => kind = v.first),
+                ),
+                const SizedBox(height: 12),
+                if (kind == 'note')
+                  TextField(controller: body, maxLines: 6, decoration: field('Text the students read'))
+                else
+                  TextField(controller: link, decoration: field('Link', hint: 'https://…')),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || title.text.trim().isEmpty) return;
+    await Db.insert('session_materials', {
+      'session_id': widget.sessionId,
+      'title': title.text.trim(),
+      'kind': kind,
+      'body': body.text.trim(),
+      'link': link.text.trim(),
+      'created_at': DateTime.now().toIso8601String(),
+    });
+    await _load();
+  }
+
+  /// Picks from the course roster and checks the chosen students in.
+  Future<void> _addStudents() async {
+    final s = _session;
+    if (s == null) return;
+    final present = _attendees.map((e) => e.id).toSet();
+    final picked = <int>{...present};
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSt) => AlertDialog(
+          scrollable: true,
+          title: const Text('Students in this session'),
+          content: SizedBox(
+            width: 460,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('${_courseStudents.length} students on the course', style: const TextStyle(fontSize: 12, color: T.muted)),
+                const SizedBox(height: 8),
+                if (_courseStudents.isEmpty)
+                  const EmptyState(icon: Icons.groups_2_outlined, title: 'No students on the course', text: 'Add them on Students & attendance first.')
+                else
+                  for (final st in _courseStudents)
+                    CheckboxListTile(
+                      dense: true,
+                      value: picked.contains(st.id),
+                      title: Text(st.name, style: const TextStyle(fontSize: 13)),
+                      subtitle: Text('${st.number} · ${st.gender == 'F' ? 'Female' : 'Male'}', style: const TextStyle(fontSize: 11.5)),
+                      onChanged: (v) => setSt(() => v == true ? picked.add(st.id) : picked.remove(st.id)),
+                    ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    for (final id in picked) {
+      await Db.checkIn(s.id, id);
+    }
+    for (final st in _courseStudents) {
+      if (present.contains(st.id) && !picked.contains(st.id)) await Db.checkOut(s.id, st.id);
+    }
+    await _load();
+  }
+
+  /// Reads an .xlsx list of students (name, number, M or F), creates anyone new
+  /// on the course and checks them into this session.
+  Future<void> _importStudents() async {
+    final s = _session;
+    if (s == null) return;
+    final picked = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['xlsx']);
+    final file = picked.firstOrNull;
+    if (file == null) return;
+    final bytes = await file.readAsBytes();
+    final rows = readXlsx(bytes);
+    var added = 0;
+    for (var i = 0; i < rows.length; i++) {
+      final row = rows[i];
+      if (row.isEmpty || row[0].trim().isEmpty) continue;
+      final first = row[0].trim();
+      if (i == 0 && first.toLowerCase() == 'name') continue;
+      final number = row.length > 1 ? row[1].trim() : '';
+      final gender = row.length > 2 && row[2].trim().toUpperCase().startsWith('F') ? 'F' : 'M';
+      var student = await Db.studentByNumber(number);
+      if (student == null) {
+        final id = await Db.insert('students', {
+          'name': first,
+          'student_no': number,
+          'gender': gender,
+          'email': '',
+          'active': 1,
+          'created_at': DateTime.now().toIso8601String(),
+        });
+        await Db.exec('INSERT OR IGNORE INTO enrollments(course_id, student_id) VALUES(?, ?)', [s.courseId, id]);
+        student = await Db.studentByNumber(number);
+        added++;
+      }
+      if (student != null) await Db.checkIn(s.id, student.id);
+    }
+    await _load();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Checked in ${rows.where((r) => r.isNotEmpty && r[0].trim().isNotEmpty).length} rows · $added new students')),
+    );
   }
 
   int get _totalMinutes => _steps.fold(0, (sum, s) => sum + s.durationMin);
@@ -172,6 +328,99 @@ class _SessionStartPageState extends State<SessionStartPage> {
                       if (_steps.isEmpty) const Text('This session has no steps yet.', style: TextStyle(fontSize: 12.5, color: T.muted)),
                     ],
                   ),
+                ),
+                const SizedBox(height: 16),
+                AppCard(
+                  title: 'Material for this session',
+                  subtitle: 'Belongs to this session only; module material stays on the module',
+                  trailing: FilledButton.icon(
+                    onPressed: _addMaterial,
+                    icon: const Icon(Icons.add, size: 16),
+                    label: const Text('Add material'),
+                  ),
+                  child: _materials.isEmpty
+                      ? const EmptyState(
+                          icon: Icons.description_outlined,
+                          title: 'No material yet',
+                          text: 'Add the reading, the case or the link the students work from in this session.',
+                        )
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (final mat in _materials)
+                              Container(
+                                margin: const EdgeInsets.only(bottom: 8),
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFF9FAFD),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(color: T.borderSoft),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(mat.kind == 'link' ? Icons.link : Icons.description_outlined, size: 16, color: T.muted),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(mat.title, style: const TextStyle(fontSize: 12.8, fontWeight: FontWeight.w600, color: T.inkSoft)),
+                                          Text(mat.kind == 'link' ? mat.link : mat.body,
+                                              maxLines: 3,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(fontSize: 11.5, color: T.muted)),
+                                        ],
+                                      ),
+                                    ),
+                                    IconButton(
+                                      tooltip: 'Delete',
+                                      onPressed: () async {
+                                        await Db.delete('session_materials', where: 'id = ?', whereArgs: [mat.id]);
+                                        await _load();
+                                      },
+                                      icon: const Icon(Icons.delete_outline, size: 17, color: T.faint),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
+                ),
+                const SizedBox(height: 16),
+                AppCard(
+                  title: 'Students in this session',
+                  subtitle: 'They join with the session code, or you add them here or from Excel',
+                  trailing: Wrap(
+                    spacing: 8,
+                    children: [
+                      OutlinedButton.icon(onPressed: _addStudents, icon: const Icon(Icons.person_add_alt, size: 16), label: const Text('Add students')),
+                      FilledButton.icon(onPressed: _importStudents, icon: const Icon(Icons.upload_file_outlined, size: 16), label: const Text('Import Excel')),
+                    ],
+                  ),
+                  child: _attendees.isEmpty
+                      ? const EmptyState(
+                          icon: Icons.groups_2_outlined,
+                          title: 'Nobody checked in yet',
+                          text: 'Share the session code, or import the class list from an Excel file (name, number, M or F).',
+                        )
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (final st in _attendees)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 6),
+                                child: Row(
+                                  children: [
+                                    Avatar(st.name.isEmpty ? '?' : st.name.trim().split(' ').map((e) => e[0]).take(2).join(),
+                                        color: st.gender == 'F' ? T.teal : T.indigo, size: 28),
+                                    const SizedBox(width: 10),
+                                    Expanded(child: Text(st.name, style: const TextStyle(fontSize: 12.8, color: T.inkSoft))),
+                                    Text(st.number, style: const TextStyle(fontSize: 11.5, color: T.muted)),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
                 ),
               ],
             ),

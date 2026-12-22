@@ -22,6 +22,7 @@ class _CoursesPageState extends State<CoursesPage> {
   Map<int, int> _sessionCounts = {};
   Map<int, List<TblSession>> _sessionsByModule = {};
   Map<int, double> _moduleMarks = {};
+  Map<int, int> _sessionMaterialCounts = {};
   Map<int, int> _moduleCounts = {};
   bool _loading = true;
   String? _err;
@@ -42,6 +43,7 @@ class _CoursesPageState extends State<CoursesPage> {
       final sessions = await Db.sessionCountsByModule();
       final byModule = await Db.sessionsByModule();
       final marks = await Db.moduleMarks();
+      final sessMat = await Db.sessionMaterialCounts();
       if (!mounted) return;
       setState(() {
         _courses = courses;
@@ -51,6 +53,7 @@ class _CoursesPageState extends State<CoursesPage> {
         _sessionCounts = sessions;
         _sessionsByModule = byModule;
         _moduleMarks = marks;
+        _sessionMaterialCounts = sessMat;
         _loading = false;
       });
     } catch (e) {
@@ -338,7 +341,8 @@ class _CoursesPageState extends State<CoursesPage> {
     await _load();
   }
 
-  Future<void> _addMaterial(Module module) async {
+  /// One dialog for material, used by both a module and a session.
+  Future<void> _materialDialog(String heading, Future<void> Function(Map<String, Object?> values) save) async {
     final title = TextEditingController();
     final body = TextEditingController();
     final link = TextEditingController();
@@ -348,13 +352,13 @@ class _CoursesPageState extends State<CoursesPage> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => AlertDialog(
           scrollable: true,
-          title: Text('Material · ${module.title}'),
+          title: Text(heading),
           content: SizedBox(
             width: 460,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                TextField(controller: title, decoration: field('Title')),
+                TextField(controller: title, autofocus: true, decoration: field('Title')),
                 const SizedBox(height: 12),
                 SegmentedButton<String>(
                   segments: const [
@@ -380,8 +384,7 @@ class _CoursesPageState extends State<CoursesPage> {
       ),
     );
     if (ok != true || title.text.trim().isEmpty) return;
-    await Db.insert('materials', {
-      'module_id': module.id,
+    await save({
       'title': title.text.trim(),
       'kind': kind,
       'body': body.text.trim(),
@@ -389,6 +392,92 @@ class _CoursesPageState extends State<CoursesPage> {
       'created_at': DateTime.now().toIso8601String(),
     });
     await _load();
+  }
+
+  Future<void> _addMaterial(Module module) => _materialDialog(
+        'Material · ${module.title}',
+        (values) => Db.insert('materials', {...values, 'module_id': module.id}),
+      );
+
+  /// Material that belongs to one session, listed and edited from the module.
+  Future<void> _sessionMaterials(TblSession sess) async {
+    var list = await Db.sessionMaterials(sess.id);
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSt) => AlertDialog(
+          scrollable: true,
+          title: Text('Material · ${sess.title}'),
+          content: SizedBox(
+            width: 520,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('${list.length} item${list.length == 1 ? '' : 's'} for this session only',
+                    style: const TextStyle(fontSize: 12, color: T.muted)),
+                const SizedBox(height: 10),
+                if (list.isEmpty)
+                  const EmptyState(
+                    icon: Icons.description_outlined,
+                    title: 'No material yet',
+                    text: 'Anything you add here is for this session; module material stays on the module.',
+                  )
+                else
+                  for (final mat in list)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Row(
+                        children: [
+                          Icon(mat.kind == 'link' ? Icons.link : Icons.description_outlined, size: 16, color: T.muted),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(mat.title, style: const TextStyle(fontSize: 12.8, fontWeight: FontWeight.w500, color: T.inkSoft)),
+                                Text(mat.kind == 'link' ? mat.link : mat.body,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 11.5, color: T.muted)),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Delete',
+                            onPressed: () async {
+                              await Db.delete('session_materials', where: 'id = ?', whereArgs: [mat.id]);
+                              list = await Db.sessionMaterials(sess.id);
+                              if (ctx.mounted) setSt(() {});
+                              await _load();
+                            },
+                            icon: const Icon(Icons.delete_outline, size: 17, color: T.faint),
+                          ),
+                        ],
+                      ),
+                    ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+            FilledButton.icon(
+              onPressed: () async {
+                await _materialDialog(
+                  'Material · ${sess.title}',
+                  (values) => Db.insert('session_materials', {...values, 'session_id': sess.id}),
+                );
+                list = await Db.sessionMaterials(sess.id);
+                if (ctx.mounted) setSt(() {});
+              },
+              icon: const Icon(Icons.add, size: 16),
+              label: const Text('Add material'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -510,6 +599,11 @@ class _CoursesPageState extends State<CoursesPage> {
                                   ),
                                 ),
                                 Pill.sessionState(sess.status),
+                                TextButton.icon(
+                                  onPressed: () => _sessionMaterials(sess),
+                                  icon: const Icon(Icons.description_outlined, size: 15),
+                                  label: Text('Material (${_sessionMaterialCounts[sess.id] ?? 0})'),
+                                ),
                                 TextButton(
                                   onPressed: () => Navigator.of(context)
                                       .push(MaterialPageRoute(builder: (_) => SessionStartPage(sessionId: sess.id)))
