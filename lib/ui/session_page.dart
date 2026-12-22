@@ -257,7 +257,7 @@ class _SessionRunPageState extends State<SessionRunPage> {
   Set<int> _teamsSubmitted = {};
   /// student_id -> extra minutes granted on the step that is open.
   Map<int, int> _extra = {};
-  List<Student> _students = const [];
+  List<Student> _roster = const [];
   DateTime? _startedAt;
   int _elapsedBefore = 0;
   bool _closing = false;
@@ -324,7 +324,7 @@ class _SessionRunPageState extends State<SessionRunPage> {
         _teamMembers = teamMembers;
         _teamsSubmitted = submitted;
         _extra = extra;
-        _students = checkedIn;
+        _roster = checkedIn;
         _session = session;
         _steps = steps;
         _questions = questions;
@@ -634,13 +634,13 @@ class _SessionRunPageState extends State<SessionRunPage> {
 
   Widget _extraCard() {
     final step = _current;
-    if (step == null || _students.isEmpty) return const SizedBox();
+    if (step == null || _roster.isEmpty) return const SizedBox();
     return AppCard(
       title: 'Extra time',
       subtitle: 'Give one student more time on ${step.title} without moving the step for the class',
       child: Column(
         children: [
-          for (final st in _students)
+          for (final st in _roster)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 4),
               child: Row(
