@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
+import '../analysis.dart';
 import '../db.dart';
 import '../models.dart';
 import '../save_file.dart';
@@ -33,6 +34,9 @@ class QuestionBankPage extends StatefulWidget {
 
 class _QuestionBankPageState extends State<QuestionBankPage> {
   List<Question> _questions = const [];
+  /// Questions the last session flagged: too easy, too hard, or they do not
+  /// tell the strong students from the weak ones.
+  Set<int> _review = {};
   List<Module> _modules = const [];
   int? _moduleFilter;
   String? _typeFilter;
@@ -73,10 +77,19 @@ class _QuestionBankPageState extends State<QuestionBankPage> {
       }
       final questions = await Db.questions(courseId: c.id);
       final modules = await Db.modules(c.id);
+      // The newest session of this course tells us which questions to look at.
+      final sessions = await Db.sessions(courseId: c.id);
+      final review = <int>{};
+      if (sessions.isNotEmpty) {
+        final students = await Db.courseStudents(c.id);
+        final stats = await itemAnalysis(sessions.first.id, questions, students);
+        review.addAll(stats.values.where((st) => st.review).map((st) => st.questionId));
+      }
       if (!mounted) return;
       setState(() {
         _questions = questions;
         _modules = modules;
+        _review = review;
         _loading = false;
       });
     } catch (e) {
@@ -282,7 +295,13 @@ class _QuestionBankPageState extends State<QuestionBankPage> {
                 ],
               ),
               const SizedBox(height: 12),
-              for (final q in filtered) _QuestionRow(question: q, children: _questions.where((e) => e.parentId == q.id).toList(), onTap: () => _openEditor(q)),
+              for (final q in filtered)
+                _QuestionRow(
+                  question: q,
+                  children: _questions.where((e) => e.parentId == q.id).toList(),
+                  review: _review.contains(q.id),
+                  onTap: () => _openEditor(q),
+                ),
               if (filtered.isEmpty) const EmptyState(icon: Icons.quiz_outlined, title: 'No questions here', text: 'Add a question or import the Excel template.'),
             ],
           ),
@@ -295,8 +314,9 @@ class _QuestionBankPageState extends State<QuestionBankPage> {
 class _QuestionRow extends StatelessWidget {
   final Question question;
   final List<Question> children;
+  final bool review;
   final VoidCallback onTap;
-  const _QuestionRow({required this.question, required this.children, required this.onTap});
+  const _QuestionRow({required this.question, required this.children, required this.onTap, this.review = false});
 
   @override
   Widget build(BuildContext context) {
@@ -309,6 +329,10 @@ class _QuestionRow extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Pill.type(question.type),
+            if (review) ...[
+              const SizedBox(width: 6),
+              const Pill('review', color: T.amber, bg: T.amberSoft, small: true),
+            ],
             const SizedBox(width: 10),
             Expanded(
               child: Column(
