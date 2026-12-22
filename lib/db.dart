@@ -276,8 +276,8 @@ class Db {
   static Future<List<Module>> modules(int courseId) async =>
       (await q('SELECT * FROM modules WHERE course_id = ? ORDER BY position, id', [courseId])).map(Module.from).toList();
 
-  static Future<List<Material>> materials(int moduleId) async =>
-      (await q('SELECT * FROM materials WHERE module_id = ? ORDER BY id', [moduleId])).map(Material.from).toList();
+  static Future<List<TblMaterial>> materials(int moduleId) async =>
+      (await q('SELECT * FROM materials WHERE module_id = ? ORDER BY id', [moduleId])).map(TblMaterial.from).toList();
 
   static Future<List<Student>> students() async =>
       (await q('SELECT * FROM students WHERE active = 1 ORDER BY name')).map(Student.from).toList();
@@ -301,8 +301,8 @@ class Db {
     return rows.isEmpty ? null : TblSession.from(rows.first);
   }
 
-  static Future<List<Step>> steps(int sessionId) async =>
-      (await q('SELECT * FROM session_steps WHERE session_id = ? ORDER BY position, id', [sessionId])).map(Step.from).toList();
+  static Future<List<SessionStep>> steps(int sessionId) async =>
+      (await q('SELECT * FROM session_steps WHERE session_id = ? ORDER BY position, id', [sessionId])).map(SessionStep.from).toList();
 
   static Future<List<Team>> teams(int sessionId) async =>
       (await q('SELECT * FROM teams WHERE session_id = ? ORDER BY id', [sessionId])).map(Team.from).toList();

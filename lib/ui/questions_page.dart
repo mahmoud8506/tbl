@@ -61,9 +61,10 @@ class _QuestionBankPageState extends State<QuestionBankPage> {
   }
 
   Future<void> _import() async {
-    final res = await FilePicker.platform.pickFiles(withData: true, type: FileType.custom, allowedExtensions: ['xlsx']);
-    final bytes = res?.files.single.bytes;
-    if (bytes == null || widget.course == null) return;
+    final picked = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['xlsx']);
+    final file = picked.firstOrNull;
+    if (file == null || widget.course == null) return;
+    final bytes = await file.readAsBytes();
     final rows = readXlsx(bytes);
     var added = 0;
     int? lastCase;
@@ -410,12 +411,13 @@ class _QuestionEditorPageState extends State<QuestionEditorPage> {
   }
 
   Future<void> _pickImage() async {
-    final res = await FilePicker.platform.pickFiles(withData: true, type: FileType.image);
-    final file = res?.files.single;
-    if (file?.bytes == null) return;
-    final ext = (file!.name.split('.').last).toLowerCase();
+    final picked = await FilePicker.pickFiles(type: FileType.image);
+    final file = picked.firstOrNull;
+    if (file == null) return;
+    final ext = (file.name.split('.').last).toLowerCase();
     final mime = ext == 'png' ? 'image/png' : 'image/jpeg';
-    setState(() => _image.text = 'data:$mime;base64,${base64Encode(file.bytes!)}');
+    final bytes = await file.readAsBytes();
+    setState(() => _image.text = 'data:$mime;base64,${base64Encode(bytes)}');
   }
 
   Future<void> _save() async {

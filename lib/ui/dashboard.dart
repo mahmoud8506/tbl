@@ -237,7 +237,7 @@ class _StepsPreview extends StatefulWidget {
 }
 
 class _StepsPreviewState extends State<_StepsPreview> {
-  List<Step> _steps = const [];
+  List<SessionStep> _steps = const [];
 
   @override
   void initState() {

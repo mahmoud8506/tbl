@@ -131,7 +131,7 @@ class StudentHomePage extends StatefulWidget {
 
 class _StudentHomePageState extends State<StudentHomePage> {
   TblSession? _session;
-  List<Step> _steps = const [];
+  List<SessionStep> _steps = const [];
   List<Question> _questions = const [];
   Map<int, String> _answers = {};
   List<Student> _teammates = const [];
@@ -168,7 +168,7 @@ class _StudentHomePageState extends State<StudentHomePage> {
     });
   }
 
-  Step? get _current {
+  SessionStep? get _current {
     if (_steps.isEmpty) return null;
     final i = (_session?.currentStep ?? 0).clamp(0, _steps.length - 1);
     return _steps[i];

@@ -164,7 +164,7 @@ class SessionRunPage extends StatefulWidget {
 
 class _SessionRunPageState extends State<SessionRunPage> {
   TblSession? _session;
-  List<Step> _steps = const [];
+  List<SessionStep> _steps = const [];
   List<Question> _questions = const [];
   int _answeredIrat = 0;
   int _answeredTrat = 0;
@@ -210,7 +210,7 @@ class _SessionRunPageState extends State<SessionRunPage> {
     });
   }
 
-  Step? get _current {
+  SessionStep? get _current {
     if (_steps.isEmpty) return null;
     final i = (_session?.currentStep ?? 0).clamp(0, _steps.length - 1);
     return _steps[i];

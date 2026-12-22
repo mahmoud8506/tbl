@@ -31,15 +31,15 @@ class Module {
       );
 }
 
-class Material {
+class TblMaterial {
   final int id;
   final int moduleId;
   final String title;
   final String kind; // note | link
   final String body;
   final String link;
-  Material(this.id, this.moduleId, this.title, this.kind, this.body, this.link);
-  factory Material.from(Map<String, Object?> m) => Material(
+  TblMaterial(this.id, this.moduleId, this.title, this.kind, this.body, this.link);
+  factory TblMaterial.from(Map<String, Object?> m) => TblMaterial(
         m['id'] as int,
         (m['module_id'] as int?) ?? 0,
         (m['title'] ?? '') as String,
@@ -88,7 +88,7 @@ class TblSession {
       );
 }
 
-class Step {
+class SessionStep {
   final int id;
   final int sessionId;
   final String kind; // irat | trat | clarify | application | peer | wrap
@@ -97,8 +97,8 @@ class Step {
   final int durationMin;
   final String? startedAt;
   final String? endedAt;
-  Step(this.id, this.sessionId, this.kind, this.title, this.position, this.durationMin, this.startedAt, this.endedAt);
-  factory Step.from(Map<String, Object?> m) => Step(
+  SessionStep(this.id, this.sessionId, this.kind, this.title, this.position, this.durationMin, this.startedAt, this.endedAt);
+  factory SessionStep.from(Map<String, Object?> m) => SessionStep(
         m['id'] as int,
         (m['session_id'] as int?) ?? 0,
         (m['kind'] ?? '') as String,

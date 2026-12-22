@@ -17,7 +17,7 @@ class CoursesPage extends StatefulWidget {
 class _CoursesPageState extends State<CoursesPage> {
   List<Course> _courses = const [];
   List<Module> _modules = const [];
-  Map<int, List<Material>> _materials = {};
+  Map<int, List<TblMaterial>> _materials = {};
   bool _loading = true;
 
   @override
@@ -29,7 +29,7 @@ class _CoursesPageState extends State<CoursesPage> {
   Future<void> _load() async {
     final courses = await Db.courses();
     final modules = widget.course == null ? <Module>[] : await Db.modules(widget.course!.id);
-    final materials = <int, List<Material>>{};
+    final materials = <int, List<TblMaterial>>{};
     for (final m in modules) {
       materials[m.id] = await Db.materials(m.id);
     }
@@ -241,7 +241,7 @@ class _CoursesPageState extends State<CoursesPage> {
                             TextButton.icon(onPressed: () => _addMaterial(m), icon: const Icon(Icons.add, size: 16), label: const Text('Material')),
                           ],
                         ),
-                        for (final mat in (_materials[m.id] ?? const <Material>[]))
+                        for (final mat in (_materials[m.id] ?? const <TblMaterial>[]))
                           Padding(
                             padding: const EdgeInsets.only(top: 8),
                             child: Row(
