@@ -477,6 +477,37 @@ class Db {
   static Future<List<TblSession>> sessionsForModule(int moduleId) async =>
       (await q('SELECT * FROM sessions WHERE module_id = ? ORDER BY session_date, id', [moduleId])).map(TblSession.from).toList();
 
+  /// Every module's sessions in one query, keyed by module id.
+  static Future<Map<int, List<TblSession>>> sessionsByModule() async {
+    final rows = await q('SELECT * FROM sessions WHERE module_id IS NOT NULL ORDER BY session_date, id');
+    final out = <int, List<TblSession>>{};
+    for (final r in rows) {
+      final s = TblSession.from(r);
+      (out[s.moduleId!] ??= <TblSession>[]).add(s);
+    }
+    return out;
+  }
+
+  /// The marks a session is worth: the points of the questions attached to it.
+  static Future<Map<int, double>> sessionMarks() async {
+    final rows = await q(
+      'SELECT sq.session_id AS session_id, SUM(q.points) AS m FROM session_questions sq '
+      'JOIN questions q ON q.id = sq.question_id GROUP BY sq.session_id',
+    );
+    return {for (final r in rows) (r['session_id'] as int): ((r['m'] as num?) ?? 0).toDouble()};
+  }
+
+  /// A module's marks are the sum of its sessions' marks.
+  static Future<Map<int, double>> moduleMarks() async {
+    final rows = await q(
+      'SELECT s.module_id AS module_id, SUM(q.points) AS m FROM sessions s '
+      'JOIN session_questions sq ON sq.session_id = s.id '
+      'JOIN questions q ON q.id = sq.question_id '
+      'WHERE s.module_id IS NOT NULL GROUP BY s.module_id',
+    );
+    return {for (final r in rows) (r['module_id'] as int): ((r['m'] as num?) ?? 0).toDouble()};
+  }
+
   /// How many sessions each module holds, in one query.
   static Future<Map<int, int>> sessionCountsByModule() async {
     final rows = await q('SELECT module_id, COUNT(*) AS n FROM sessions WHERE module_id IS NOT NULL GROUP BY module_id');

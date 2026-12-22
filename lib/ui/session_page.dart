@@ -146,7 +146,7 @@ class _SessionsPageState extends State<SessionsPage> {
                           ],
                         ),
                       ),
-                      Pill.status(s.status),
+                      Pill.sessionState(s.status),
                       const SizedBox(width: 10),
                       FilledButton(
                         style: FilledButton.styleFrom(backgroundColor: T.indigoSoft, foregroundColor: T.indigo),

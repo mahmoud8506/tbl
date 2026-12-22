@@ -124,6 +124,13 @@ class Pill extends StatelessWidget {
         _ => Pill(type),
       };
 
+  /// The three states a session can be in, in the words the teacher uses.
+  factory Pill.sessionState(String status) => switch (status) {
+        'live' => const Pill('In progress', color: T.green, bg: T.greenSoft, icon: Icons.radio_button_checked),
+        'done' => const Pill('Finished', color: T.muted, bg: Color(0xFFF1F2F6)),
+        _ => const Pill('Not started', color: T.indigo, bg: T.indigoSoft),
+      };
+
   factory Pill.status(String status) => switch (status) {
         'live' => const Pill('Live', color: T.green, bg: T.greenSoft, icon: Icons.radio_button_checked),
         'done' => const Pill('Completed', color: T.muted, bg: Color(0xFFF1F2F6)),

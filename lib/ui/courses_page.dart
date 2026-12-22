@@ -20,6 +20,8 @@ class _CoursesPageState extends State<CoursesPage> {
   List<Module> _modules = const [];
   Map<int, List<TblMaterial>> _materials = {};
   Map<int, int> _sessionCounts = {};
+  Map<int, List<TblSession>> _sessionsByModule = {};
+  Map<int, double> _moduleMarks = {};
   Map<int, int> _moduleCounts = {};
   bool _loading = true;
   String? _err;
@@ -38,6 +40,8 @@ class _CoursesPageState extends State<CoursesPage> {
       final materials = await Db.materialsFor(modules.map((m) => m.id));
       final counts = await Db.moduleStudentCounts();
       final sessions = await Db.sessionCountsByModule();
+      final byModule = await Db.sessionsByModule();
+      final marks = await Db.moduleMarks();
       if (!mounted) return;
       setState(() {
         _courses = courses;
@@ -45,12 +49,16 @@ class _CoursesPageState extends State<CoursesPage> {
         _materials = materials;
         _moduleCounts = counts;
         _sessionCounts = sessions;
+        _sessionsByModule = byModule;
+        _moduleMarks = marks;
         _loading = false;
       });
     } catch (e) {
       if (mounted) setState(() { _err = '$e'; _loading = false; });
     }
   }
+
+  String _marks(double v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
 
   /// Sessions that belong to one module: a module holds as many as the teacher
   /// runs for it, and the card shows how many.
@@ -115,7 +123,7 @@ class _CoursesPageState extends State<CoursesPage> {
                                         ],
                                       ),
                                     ),
-                                    Pill.status(s.status),
+                                    Pill.sessionState(s.status),
                                     const SizedBox(width: 8),
                                     TextButton(
                                       onPressed: () {
@@ -461,6 +469,7 @@ class _CoursesPageState extends State<CoursesPage> {
                         ),
                         Wrap(
                           spacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             TextButton.icon(
                               onPressed: () => _moduleStudents(m),
@@ -473,8 +482,43 @@ class _CoursesPageState extends State<CoursesPage> {
                               label: Text('Sessions (${_sessionCounts[m.id] ?? 0})'),
                             ),
                             TextButton.icon(onPressed: () => _addMaterial(m), icon: const Icon(Icons.add, size: 16), label: const Text('Material')),
+                            if ((_moduleMarks[m.id] ?? 0) > 0)
+                              Pill('${_marks(_moduleMarks[m.id]!)} marks', color: T.teal, bg: T.tealSoft, icon: Icons.straighten),
                           ],
                         ),
+                        // The module's own sessions, each with its date and state.
+                        for (final sess in (_sessionsByModule[m.id] ?? const <TblSession>[]))
+                          Container(
+                            margin: const EdgeInsets.only(top: 8),
+                            padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF9FAFD),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: T.borderSoft),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.event_note_outlined, size: 16, color: T.indigo),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(sess.title, style: const TextStyle(fontSize: 12.8, fontWeight: FontWeight.w600, color: T.inkSoft)),
+                                      Text('${sess.date} · code ${sess.code}', style: const TextStyle(fontSize: 11.5, color: T.muted)),
+                                    ],
+                                  ),
+                                ),
+                                Pill.sessionState(sess.status),
+                                TextButton(
+                                  onPressed: () => Navigator.of(context)
+                                      .push(MaterialPageRoute(builder: (_) => SessionStartPage(sessionId: sess.id)))
+                                      .then((_) => _load()),
+                                  child: const Text('Open'),
+                                ),
+                              ],
+                            ),
+                          ),
                         for (final mat in (_materials[m.id] ?? const <TblMaterial>[]))
                           Padding(
                             padding: const EdgeInsets.only(top: 8),
