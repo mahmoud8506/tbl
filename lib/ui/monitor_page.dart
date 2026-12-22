@@ -109,14 +109,16 @@ class _MonitorPageState extends State<MonitorPage> with SingleTickerProviderStat
 
   List<int> _members(int teamId) => _teamOf.entries.where((e) => e.value == teamId).map((e) => e.key).toList();
 
+  /// Average over the members who have actually answered, so a team with two
+  /// students who have not started yet is not dragged towards zero.
   double _teamIratAvg(int teamId) {
-    final members = _members(teamId);
-    if (members.isEmpty) return 0;
+    final answered = _members(teamId).where((m) => _answeredCount(m) > 0).toList();
+    if (answered.isEmpty) return 0;
     var sum = 0.0;
-    for (final m in members) {
+    for (final m in answered) {
       sum += _irat[m]?.values.fold<int>(0, (a, b) => a + b) ?? 0;
     }
-    return sum / members.length;
+    return sum / answered.length;
   }
 
   double _teamTrat(int teamId) => (_trat[teamId]?.values.fold<int>(0, (a, b) => a + b) ?? 0).toDouble();
