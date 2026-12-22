@@ -4,6 +4,7 @@ import 'db.dart';
 import 'theme.dart';
 import 'ui/role_gate.dart';
 import 'ui/shell.dart';
+import 'ui/student_portal.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -22,6 +23,9 @@ class TblApp extends StatelessWidget {
     final params = Uri.base.queryParameters;
     if (params['role'] == 'teacher') {
       return AppShell(initialIndex: int.tryParse(params['page'] ?? '') ?? 0);
+    }
+    if (params['role'] == 'student') {
+      return StudentJoinPage(autoCode: params['code'], autoNumber: params['no']);
     }
     return const RoleGate();
   }

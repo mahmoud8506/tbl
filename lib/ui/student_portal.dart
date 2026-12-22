@@ -11,7 +11,11 @@ import 'widgets.dart';
 /// Student side: join with a session code, answer the readiness test, rate the
 /// team, then see the score.
 class StudentJoinPage extends StatefulWidget {
-  const StudentJoinPage({super.key});
+  /// A link can carry the code and the student number so the app opens on the
+  /// right session, which the classroom shortcut uses.
+  final String? autoCode;
+  final String? autoNumber;
+  const StudentJoinPage({super.key, this.autoCode, this.autoNumber});
 
   @override
   State<StudentJoinPage> createState() => _StudentJoinPageState();
@@ -24,6 +28,16 @@ class _StudentJoinPageState extends State<StudentJoinPage> {
   Student? _student;
   String? _error;
   bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final code = widget.autoCode;
+    if (code != null && code.isNotEmpty) {
+      _code.text = code;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _find());
+    }
+  }
 
   @override
   void dispose() {
@@ -52,6 +66,13 @@ class _StudentJoinPageState extends State<StudentJoinPage> {
       _session = session;
       _students = students;
     });
+    final number = widget.autoNumber;
+    if (number != null && students.isNotEmpty) {
+      final match = students.where((s) => s.number == number).firstOrNull;
+      final picked = match ?? students.first;
+      setState(() => _student = picked);
+      await _join();
+    }
   }
 
   Future<void> _join() async {
