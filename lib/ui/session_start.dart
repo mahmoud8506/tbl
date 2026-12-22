@@ -2,6 +2,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../answer_sheet.dart';
+import '../pptx.dart';
 import '../db.dart';
 import '../models.dart';
 import '../save_file.dart';
@@ -182,6 +183,44 @@ class _SessionStartPageState extends State<SessionStartPage> {
     );
   }
 
+  /// The session's questions as a slide deck: one question per slide with the
+  /// options as lettered rows, and the answer key on the last slide.
+  Future<void> _exportDeck() async {
+    final s = _session;
+    if (s == null) return;
+    if (_questionsForSheet.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('This session has no questions yet.')));
+      return;
+    }
+    final course = await Db.course(s.courseId);
+    final modules = await Db.modules(s.courseId);
+    final moduleTitle = modules.where((m) => m.id == s.moduleId).map((m) => m.title).firstOrNull ?? '';
+    final header = [course?.code ?? '', moduleTitle, s.title].where((e) => e.trim().isNotEmpty).join(' · ');
+    final deck = <DeckQuestion>[];
+    for (final q in _questionsForSheet) {
+      final options = await Db.options(q.id);
+      if (q.type == 'tf') {
+        deck.add(DeckQuestion(stem: q.stem, options: const ['True', 'False'], correct: q.answer, kind: 'tf'));
+      } else if (q.type == 'mcq' || q.type == 'multi') {
+        final labels = options.where((o) => o.correct).map((o) => o.label).join(', ');
+        deck.add(DeckQuestion(
+          stem: q.stem,
+          options: [for (final o in options) o.text],
+          correct: labels.isEmpty ? q.answer : labels,
+          kind: 'mcq',
+        ));
+      } else {
+        deck.add(DeckQuestion(stem: q.stem, correct: q.answer, kind: 'essay'));
+      }
+    }
+    final bytes = buildQuestionDeck(header: header.isEmpty ? 'TBL' : header, questions: deck);
+    final where = await saveBytes('TBL-questions-${s.date}.pptx', bytes, mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation');
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('${deck.length} slides plus the answer key saved to $where')),
+    );
+  }
+
   /// Picks from the course roster and checks the chosen students in.
   Future<void> _addStudents() async {
     final s = _session;
@@ -354,6 +393,11 @@ class _SessionStartPageState extends State<SessionStartPage> {
                             onPressed: s == null ? null : _exportSheets,
                             icon: const Icon(Icons.grid_on_outlined, size: 17),
                             label: const Text('Answer sheets (PDF)'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: s == null ? null : _exportDeck,
+                            icon: const Icon(Icons.slideshow_outlined, size: 17),
+                            label: const Text('Questions (PPTX)'),
                           ),
                         ],
                       ),
