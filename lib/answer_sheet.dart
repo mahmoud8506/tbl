@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'pdf.dart';
@@ -10,16 +11,18 @@ class SheetStudent {
   const SheetStudent({required this.name, required this.number, required this.team});
 }
 
-/// One question as it appears on the sheet: the bubbles the student fills.
+/// One question as it appears on the sheet: how many bubbles and what they are
+/// labelled (A-E for a multiple choice, T/F for a true-or-false). Zero bubbles
+/// means the student writes the answer on a line.
 class SheetQuestion {
-  final int options; // 0 means "written answer", no bubbles
-  final String label; // A, B, C… or T/F
+  final int options;
+  final String label;
   const SheetQuestion({required this.options, this.label = ''});
 }
 
-/// Six answer sheets on an A4 page (two across, three down), each printed with
-/// the student's name, number and team, a bubble row for their own answer and a
-/// second bubble row for the team's answer.
+/// Six answer sheets on an A4 page (two across, three down). The rows follow
+/// the questions actually in the session, and a student with more questions
+/// than fit gets a continuation sheet in the next cell.
 Uint8List buildAnswerSheets({
   required String courseCode,
   required String sessionTitle,
@@ -35,64 +38,95 @@ Uint8List buildAnswerSheets({
   final cellW = (pageW - margin * 2 - gap) / 2;
   final cellH = (pageH - margin * 2 - gap * 2) / 3;
 
-  for (var i = 0; i < students.length; i++) {
+  // How many question rows fit in one cell.
+  const headerSpace = 74.0;
+  const rowH = 10.5;
+  final perSheet = max(1, ((cellH - headerSpace) / rowH).floor());
+
+  final slots = <({SheetStudent st, List<SheetQuestion> qs, int part, int parts, int offset})>[];
+  for (final st in students) {
+    final chunks = <List<SheetQuestion>>[];
+    for (var i = 0; i < questions.length; i += perSheet) {
+      chunks.add(questions.sublist(i, min(i + perSheet, questions.length)));
+    }
+    if (chunks.isEmpty) chunks.add(const []);
+    for (var c = 0; c < chunks.length; c++) {
+      slots.add((st: st, qs: chunks[c], part: c + 1, parts: chunks.length, offset: c * perSheet));
+    }
+  }
+
+  for (var i = 0; i < slots.length; i++) {
     final slot = i % 6;
     if (slot == 0) doc.newPage();
     final col = slot % 2;
     final row = slot ~/ 2;
     final x = margin + col * (cellW + gap);
     final top = pageH - margin - row * (cellH + gap);
-    _drawSheet(doc, students[i], questions, x, top, cellW, cellH, courseCode, sessionTitle, date);
+    _drawSheet(doc, slots[i], x, top, cellW, cellH, courseCode, sessionTitle, date, rowH);
   }
   return doc.build();
 }
 
-void _drawSheet(PdfDoc doc, SheetStudent st, List<SheetQuestion> questions, double x, double top, double w, double h,
-    String courseCode, String sessionTitle, String date) {
+void _drawSheet(
+  PdfDoc doc,
+  ({SheetStudent st, List<SheetQuestion> qs, int part, int parts, int offset}) slot,
+  double x,
+  double top,
+  double w,
+  double h,
+  String courseCode,
+  String sessionTitle,
+  String date,
+  double rowH,
+) {
+  final st = slot.st;
   doc.rectAt(x, top - h, w, h);
   final left = x + 7;
   final right = x + w - 7;
-  var y = top - 14;
+  var y = top - 13;
 
   doc.textAt(left, y, '$courseCode · $date', size: 7, bold: true);
-  y -= 13;
+  if (slot.parts > 1) doc.textAt(right - 42, y, 'Sheet ${slot.part}/${slot.parts}', size: 6);
+  y -= 12;
   doc.textAt(left, y, 'Name: ${st.name}', size: 8.5, bold: true);
-  y -= 11;
+  y -= 10;
   doc.textAt(left, y, 'ID: ${st.number.isEmpty ? '—' : st.number}', size: 7.5);
   doc.textAt(left + w * 0.52, y, 'Team: ${st.team.isEmpty ? '—' : st.team}', size: 7.5);
-  y -= 6;
+  y -= 5;
   doc.lineAt(left, y, right, y, gray: 0.7);
-  y -= 12;
+  y -= 11;
 
-  // Column headers: the student's answer, then the team's answer.
-  final bubbleR = 3.0;
-  final bubbleStep = 9.5;
-  final meX = left + 20;
-  final teamX = left + 20 + 5 * bubbleStep + 18;
+  const bubbleR = 2.8;
+  const bubbleStep = 9.0;
+  final meX = left + 16;
+  final teamX = left + 16 + 5 * bubbleStep + 14;
   doc.textAt(left, y, 'Q', size: 6.5, bold: true);
   doc.textAt(meX, y, 'My answer', size: 6, bold: true);
   doc.textAt(teamX, y, 'Team answer', size: 6, bold: true);
-  y -= 4;
+  y -= 3;
   doc.lineAt(left, y, right, y, gray: 0.85);
-  y -= 11;
+  y -= 10;
 
-  final rowH = questions.length > 12 ? 9.0 : 11.5;
-  for (var i = 0; i < questions.length; i++) {
-    final q = questions[i];
-    doc.textAt(left, y, '${i + 1}', size: 7);
+  for (var i = 0; i < slot.qs.length; i++) {
+    final q = slot.qs[i];
+    doc.textAt(left, y, '${slot.offset + i + 1}', size: 7);
     if (q.options <= 0) {
-      // A written answer: one line for the student and one for the team.
-      doc.lineAt(left + 16, y - 1, left + w * 0.47, y - 1, gray: 0.8);
+      doc.lineAt(left + 14, y - 1, left + w * 0.46, y - 1, gray: 0.8);
       doc.lineAt(left + w * 0.52, y - 1, right, y - 1, gray: 0.8);
     } else {
+      final letters = q.label.isNotEmpty ? q.label : 'ABCDE';
       for (var o = 0; o < q.options; o++) {
-        doc.circleAt(meX + o * bubbleStep + 3, y + 2, bubbleR);
+        final cx = meX + o * bubbleStep + 3;
+        doc.circleAt(cx, y + 2, bubbleR);
         doc.circleAt(teamX + o * bubbleStep + 3, y + 2, bubbleR);
+        if (o < letters.length) {
+          doc.textAt(cx - 1.4, y - 4.5, letters[o], size: 4.5);
+          doc.textAt(teamX + o * bubbleStep + 1.6, y - 4.5, letters[o], size: 4.5);
+        }
       }
     }
     y -= rowH;
-    if (y < top - h + 16) break;
   }
 
-  doc.textAt(left, top - h + 6, sessionTitle, size: 5.5);
+  doc.textAt(left, top - h + 5, sessionTitle, size: 5.5);
 }

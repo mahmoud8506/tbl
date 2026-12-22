@@ -79,12 +79,12 @@ class PdfDoc {
 
   void lineAt(double x1, double y1, double x2, double y2, {double width = 0.6, double gray = 0.55}) {
     _current.add(
-        '${gray.toStringAsFixed(2)} G ${width.toStringAsFixed(2)} w ${x1.toStringAsFixed(2)} ${y1.toStringAsFixed(2)} m ${x2.toStringAsFixed(2)} ${y2.toStringAsFixed(2)} l S'),
+        '${gray.toStringAsFixed(2)} G ${width.toStringAsFixed(2)} w ${x1.toStringAsFixed(2)} ${y1.toStringAsFixed(2)} m ${x2.toStringAsFixed(2)} ${y2.toStringAsFixed(2)} l S');
   }
 
   void rectAt(double x, double y, double w, double h, {double width = 0.7, double gray = 0.75}) {
     _current.add(
-        '${gray.toStringAsFixed(2)} G ${width.toStringAsFixed(2)} w ${x.toStringAsFixed(2)} ${y.toStringAsFixed(2)} ${w.toStringAsFixed(2)} ${h.toStringAsFixed(2)} re S'),
+        '${gray.toStringAsFixed(2)} G ${width.toStringAsFixed(2)} w ${x.toStringAsFixed(2)} ${y.toStringAsFixed(2)} ${w.toStringAsFixed(2)} ${h.toStringAsFixed(2)} re S');
   }
 
   /// A small circle, drawn as four bezier arcs. Used for answer bubbles.

@@ -142,14 +142,16 @@ class _SessionStartPageState extends State<SessionStartPage> {
     final teamName = {for (final t in teams) t.id: t.name};
     final questions = <SheetQuestion>[];
     for (final q in _questionsForSheet) {
-      var options = 0;
       if (q.type == 'tf') {
-        options = 2;
+        questions.add(const SheetQuestion(options: 2, label: 'TF'));
       } else if (q.type == 'mcq' || q.type == 'multi') {
-        options = (await Db.options(q.id)).length;
+        var options = (await Db.options(q.id)).length;
         if (options == 0) options = 4;
+        questions.add(SheetQuestion(options: options));
+      } else {
+        // Essay, short answer, ordering, matching, fill in: a line to write on.
+        questions.add(const SheetQuestion(options: 0));
       }
-      questions.add(SheetQuestion(options: options));
     }
     final bytes = buildAnswerSheets(
       courseCode: (course?.code?.isNotEmpty ?? false) ? course!.code! : (course?.name ?? 'TBL'),
