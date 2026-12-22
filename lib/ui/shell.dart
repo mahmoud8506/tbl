@@ -10,6 +10,7 @@ import 'results_page.dart';
 import 'schedule_page.dart';
 import 'session_page.dart';
 import 'settings_page.dart';
+import 'guide_page.dart';
 import 'students_page.dart';
 import 'teams_page.dart';
 import 'widgets.dart';
@@ -24,7 +25,7 @@ class AppShell extends StatefulWidget {
 }
 
 class _AppShellState extends State<AppShell> {
-  late int _index = widget.initialIndex.clamp(0, 8);
+  late int _index = widget.initialIndex.clamp(0, 9);
   bool _ready = false;
   List<Course> _courses = const [];
   Course? _course;
@@ -39,6 +40,7 @@ class _AppShellState extends State<AppShell> {
     ['Question bank', Icons.quiz_outlined],
     ['Results', Icons.insights_outlined],
     ['Settings', Icons.settings_outlined],
+    ['How it works', Icons.help_outline],
   ];
 
   @override
@@ -87,6 +89,8 @@ class _AppShellState extends State<AppShell> {
         return QuestionBankPage(course: c);
       case 7:
         return ResultsPage(course: c);
+      case 9:
+        return const GuidePage();
       default:
         return const SettingsPage();
     }
