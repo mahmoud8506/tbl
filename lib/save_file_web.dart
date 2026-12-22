@@ -2,8 +2,8 @@
 import 'dart:html' as html;
 import 'dart:typed_data';
 
-Future<String> saveBytes(String name, Uint8List bytes) async {
-  final blob = html.Blob([bytes], 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+Future<String> saveBytes(String name, Uint8List bytes, {String? mime}) async {
+  final blob = html.Blob([bytes], mime ?? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   final url = html.Url.createObjectUrlFromBlob(blob);
   final a = html.AnchorElement(href: url)
     ..download = name

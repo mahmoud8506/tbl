@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 
 import '../db.dart';
 import '../models.dart';
+import '../pdf.dart';
+import '../save_file.dart';
 import '../theme.dart';
 import 'widgets.dart';
 
@@ -61,21 +63,87 @@ class _TeamsPageState extends State<TeamsPage> {
     }
   }
 
+  /// Teams can be formed on any day, from the students who checked in or from
+  /// the whole course roster, so a session's teams can be ready before it runs.
   Future<void> _formTeams() async {
     final s = _session;
-    if (s == null) return;
-    final pool = _students.where((st) => _attended.contains(st.id)).toList();
-    if (pool.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No one is checked in yet. Mark attendance first.')));
+    if (s == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Create a session first.')));
       return;
     }
-    final ok = await confirmDialog(
-      context,
-      'Form teams',
-      'Create teams of about $_size from the ${pool.length} students who checked in. Males stay with males and females with females. Existing teams for this session are replaced.',
-      yes: 'Form teams',
+    var useRoster = _attended.isEmpty;
+    var size = _size;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSt) {
+          final pool = useRoster ? _students : _students.where((st) => _attended.contains(st.id)).toList();
+          final teams = (pool.length / size).ceil();
+          return AlertDialog(
+            title: const Text('Form teams'),
+            content: SizedBox(
+              width: 460,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text('Who goes into the draw?', style: TextStyle(fontSize: 12.5, color: T.muted)),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      ChoiceChip(
+                        label: Text('Checked in (${_attended.length})'),
+                        selected: !useRoster,
+                        onSelected: (_) => setSt(() => useRoster = false),
+                      ),
+                      ChoiceChip(
+                        label: Text('Whole course (${_students.length})'),
+                        selected: useRoster,
+                        onSelected: (_) => setSt(() => useRoster = true),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      const Text('Students per team', style: TextStyle(fontSize: 12.5, color: T.inkSoft)),
+                      const Spacer(),
+                      SizedBox(
+                        width: 90,
+                        child: DropdownButtonFormField<int>(
+                          initialValue: size,
+                          decoration: const InputDecoration(labelText: 'Size'),
+                          items: [for (final n in [2, 3, 4, 5, 6]) DropdownMenuItem(value: n, child: Text('$n'))],
+                          onChanged: (v) => setSt(() => size = v ?? 4),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    '${pool.length} students -> $teams teams. Males stay with males and females with females. '
+                    'Teams already formed for this session are replaced.',
+                    style: const TextStyle(fontSize: 12, color: T.muted),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+              FilledButton(onPressed: pool.isEmpty ? null : () => Navigator.pop(ctx, true), child: const Text('Form teams')),
+            ],
+          );
+        },
+      ),
     );
-    if (!ok) return;
+    if (ok != true) return;
+    _size = size;
+    final pool = useRoster ? _students : _students.where((st) => _attended.contains(st.id)).toList();
+    if (pool.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No students to draw from.')));
+      return;
+    }
     for (final t in _teams) {
       await Db.delete('teams', where: 'id = ?', whereArgs: [t.id]);
     }
@@ -83,8 +151,8 @@ class _TeamsPageState extends State<TeamsPage> {
     final females = pool.where((e) => e.gender == 'F').toList()..shuffle(Random());
     final groups = <List<Student>>[];
     for (final group in [males, females]) {
-      for (var i = 0; i < group.length; i += _size) {
-        groups.add(group.sublist(i, min(i + _size, group.length)));
+      for (var i = 0; i < group.length; i += size) {
+        groups.add(group.sublist(i, min(i + size, group.length)));
       }
     }
     const colors = ['#4F46E5', '#0D9488', '#DB2777', '#F59E0B', '#2563EB', '#7C3AED'];
@@ -100,6 +168,40 @@ class _TeamsPageState extends State<TeamsPage> {
       }
     }
     await _load();
+    // The sheet goes out the moment the teams exist.
+    await _exportPdf(automatic: true);
+  }
+
+  /// Every team with its members, as a PDF.
+  Future<void> _exportPdf({bool automatic = false}) async {
+    final s = _session;
+    if (s == null || _teams.isEmpty) {
+      if (!automatic) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Form teams first.')));
+      }
+      return;
+    }
+    final total = _teams.fold<int>(0, (a, t) => a + (_members[t.id]?.length ?? 0));
+    final pdf = PdfDoc(title: 'TBL teams');
+    pdf.heading('Teams');
+    pdf.text('${widget.course?.code ?? ''} - ${widget.course?.name ?? ''}');
+    pdf.text('${s.title} - ${s.date}');
+    pdf.muted('${_teams.length} teams - $total students - printed ${DateTime.now().toIso8601String().substring(0, 16).replaceAll('T', ' ')}');
+    for (final t in _teams) {
+      final list = _members[t.id] ?? const <Student>[];
+      pdf.rule();
+      pdf.subheading('${t.name} - ${list.length} members');
+      for (var i = 0; i < list.length; i++) {
+        final st = list[i];
+        pdf.text('${i + 1}. ${st.name}${st.number.isEmpty ? '' : '  (${st.number})'}', indent: 12);
+      }
+      pdf.gap(6);
+    }
+    final where = await saveBytes('TBL-teams-${s.date}.pdf', pdf.build(), mime: 'application/pdf');
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(automatic ? 'Teams formed. PDF saved to $where' : 'Teams PDF saved to $where')),
+    );
   }
 
   Future<void> _move(Student student, int? teamId) async {
@@ -151,6 +253,8 @@ class _TeamsPageState extends State<TeamsPage> {
               ),
             ),
             const SizedBox(width: 10),
+            OutlinedButton.icon(onPressed: () => _exportPdf(), icon: const Icon(Icons.picture_as_pdf_outlined, size: 17), label: const Text('Export PDF')),
+            const SizedBox(width: 8),
             FilledButton.icon(onPressed: _formTeams, icon: const Icon(Icons.shuffle, size: 17), label: const Text('Form teams')),
           ],
         ),
@@ -176,7 +280,7 @@ class _TeamsPageState extends State<TeamsPage> {
             child: EmptyState(
               icon: Icons.diversity_3_outlined,
               title: 'No teams yet',
-              text: 'Check students in on the attendance page, then form teams here.',
+              text: 'Form teams on any day, from the students who checked in or from the whole course roster.',
             ),
           )
         else
