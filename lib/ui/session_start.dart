@@ -213,7 +213,28 @@ class _SessionStartPageState extends State<SessionStartPage> {
         deck.add(DeckQuestion(stem: q.stem, correct: q.answer, kind: 'essay'));
       }
     }
-    final bytes = buildQuestionDeck(header: header.isEmpty ? 'TBL' : header, questions: deck);
+    // Cover, then who is in which team, then the questions, then the key.
+    final teams = await Db.teams(s.id);
+    final members = await Db.teamMembersFor(teams.map((t) => t.id));
+    final deckTeams = [
+      for (final t in teams)
+        (
+          name: '${t.name} · ${(members[t.id] ?? const <Student>[]).length}',
+          members: [
+            for (final st in (members[t.id] ?? const <Student>[]))
+              '${st.name}${st.number.isEmpty ? '' : ' (${st.number})'}',
+          ],
+        ),
+    ];
+    final courseLine = [course?.code ?? '', moduleTitle].where((e) => e.trim().isNotEmpty).join(' · ');
+    final bytes = buildQuestionDeck(
+      header: header.isEmpty ? 'TBL' : header,
+      questions: deck,
+      coverTitle: s.title,
+      coverSubtitle: courseLine,
+      coverDate: s.date,
+      teams: deckTeams,
+    );
     final where = await saveBytes('TBL-questions-${s.date}.pptx', bytes, mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation');
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(

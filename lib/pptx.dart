@@ -35,13 +35,60 @@ String _esc(String s) => s
 Uint8List buildQuestionDeck({
   required String header,
   required List<DeckQuestion> questions,
+  String coverTitle = '',
+  String coverSubtitle = '',
+  String coverDate = '',
+  List<({String name, List<String> members})> teams = const [],
 }) {
   final slides = <String>[];
+  if (coverTitle.trim().isNotEmpty) slides.add(_coverSlide(coverTitle, coverSubtitle, coverDate));
+  if (teams.isNotEmpty) slides.add(_teamsSlide(header, teams));
   for (var i = 0; i < questions.length; i++) {
     slides.add(_questionSlide(questions[i], header, i + 1, questions.length));
   }
   if (questions.isNotEmpty) slides.add(_answerKeySlide(questions, header));
   return _package(slides);
+}
+
+/// The opening slide: session name, then the course and module under it.
+String _coverSlide(String title, String subtitle, String date) {
+  final b = StringBuffer();
+  var id = 2;
+  b.write(_shapeText(id++, 'Title', 1219200, 2400000, 9753600, 1400000, [title], size: 4000, bold: true));
+  if (subtitle.trim().isNotEmpty) {
+    b.write(_shapeText(id++, 'Subtitle', 1219200, 3900000, 9753600, 700000, [subtitle], size: 2000, color: '4F46E5'));
+  }
+  if (date.trim().isNotEmpty) {
+    b.write(_shapeText(id++, 'Date', 1219200, 4600000, 9753600, 500000, [date], size: 1600, color: '6B7280'));
+  }
+  b.write(_shapeText(id++, 'Brand', 1219200, 5486400, 9753600, 400000, ['TBL · Team-based learning'], size: 1200, color: '9CA3AF'));
+  return _slide(b.toString());
+}
+
+/// Who is in which team, before the questions start.
+String _teamsSlide(String header, List<({String name, List<String> members})> teams) {
+  final b = StringBuffer();
+  var id = 2;
+  b.write(_shapeText(id++, 'Header', 609600, 274320, 8000000, 400000, [header], size: 1200, color: '6B7280'));
+  b.write(_shapeText(id++, 'Progress', 10000000, 274320, 2000000, 400000, ['Teams'],
+      size: 1200, color: '6B7280', align: 'r'));
+  b.write(_shapeText(id++, 'Title', 609600, 822960, 10972800, 600000, ['Teams'], size: 3000, bold: true));
+  final cols = teams.length <= 4 ? 2 : 3;
+  final rows = (teams.length / cols).ceil();
+  final colW = 10972800 ~/ cols;
+  final rowH = (4800000 ~/ (rows == 0 ? 1 : rows)).clamp(600000, 2400000);
+  for (var i = 0; i < teams.length; i++) {
+    final c = i % cols;
+    final r = i ~/ cols;
+    final x = 609600 + c * colW;
+    final y = 1600200 + r * rowH;
+    b.write(_shapeText(id++, 'Team $i', x, y, colW - 200000, 400000, [teams[i].name], size: 1600, bold: true, color: '4F46E5'));
+    final lines = [for (final m in teams[i].members) '· $m'];
+    if (lines.isNotEmpty) {
+      b.write(_shapeText(id++, 'Members $i', x, y + 420000, colW - 200000, rowH - 460000, lines, size: 1200, color: '374151'));
+    }
+  }
+  return _slide(b.toString());
 }
 
 const _slideW = 12192000;
