@@ -149,10 +149,48 @@ class _ResultsPageState extends State<ResultsPage> {
       ['Team', 'Members', 'tRAT score'],
       for (final t in _teams) [t.name, '${_teamOf.values.where((e) => e == t.id).length}', (_trat[t.id] ?? 0).toStringAsFixed(2)],
     ];
+    // Every answer with the moment it was submitted, so the timing can be
+    // analysed outside the app.
+    final answerRows = await Db.q(
+      'SELECT r.student_id, r.question_id, r.answer, r.is_correct, r.submitted_at '
+      'FROM responses r WHERE r.session_id = ? AND r.phase = ? ORDER BY r.student_id, r.question_id',
+      [s.id, 'irat'],
+    );
+    final answerSheet = <List<Object?>>[
+      ['Student', 'Number', 'Question', 'Question text', 'Answer', 'Correct', 'Submitted at'],
+      for (final r in answerRows)
+        [
+          _students.where((st) => st.id == r['student_id']).map((st) => st.name).firstOrNull ?? '${r['student_id']}',
+          _students.where((st) => st.id == r['student_id']).map((st) => st.number).firstOrNull ?? '',
+          'Q${_questions.indexWhere((q) => q.id == r['question_id']) + 1}',
+          _questions.where((q) => q.id == r['question_id']).map((q) => q.stem.replaceAll('\n', ' ')).firstOrNull ?? '',
+          (r['answer'] as String?) ?? '',
+          ((r['is_correct'] as int?) ?? 0) == 1 ? 'yes' : 'no',
+          (r['submitted_at'] as String?) ?? '',
+        ],
+    ];
+    final teamAnswerRows = await Db.q(
+      'SELECT team_id, question_id, answer, is_correct, submitted_at FROM team_responses WHERE session_id = ? AND phase = ? ORDER BY team_id, question_id',
+      [s.id, 'trat'],
+    );
+    final teamAnswerSheet = <List<Object?>>[
+      ['Team', 'Question', 'Question text', 'Answer', 'Correct', 'Submitted at'],
+      for (final r in teamAnswerRows)
+        [
+          _teams.where((t) => t.id == r['team_id']).map((t) => t.name).firstOrNull ?? '${r['team_id']}',
+          'Q${_questions.indexWhere((q) => q.id == r['question_id']) + 1}',
+          _questions.where((q) => q.id == r['question_id']).map((q) => q.stem.replaceAll('\n', ' ')).firstOrNull ?? '',
+          (r['answer'] as String?) ?? '',
+          ((r['is_correct'] as int?) ?? 0) == 1 ? 'yes' : 'no',
+          (r['submitted_at'] as String?) ?? '',
+        ],
+    ];
     final bytes = buildXlsx([
       XlsxSheet('Students', studentRows),
       XlsxSheet('Questions', questionRows),
       XlsxSheet('Teams', teamRows),
+      XlsxSheet('Answers', answerSheet),
+      XlsxSheet('Team answers', teamAnswerSheet),
     ]);
     final where = await saveBytes('TBL-session-${s.date}.xlsx', bytes);
     if (!mounted) return;
