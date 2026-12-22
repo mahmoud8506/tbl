@@ -15,14 +15,15 @@ import 'teams_page.dart';
 
 /// The teacher console: dark sidebar, white cards on a light canvas.
 class AppShell extends StatefulWidget {
-  const AppShell({super.key});
+  final int initialIndex;
+  const AppShell({super.key, this.initialIndex = 0});
 
   @override
   State<AppShell> createState() => _AppShellState();
 }
 
 class _AppShellState extends State<AppShell> {
-  int _index = 0;
+  late int _index = widget.initialIndex.clamp(0, 8);
   List<Course> _courses = const [];
   Course? _course;
 
