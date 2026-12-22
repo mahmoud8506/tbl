@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../db.dart';
 import '../models.dart';
 import '../theme.dart';
+import 'session_start.dart';
 import 'widgets.dart';
 
 class DashboardPage extends StatefulWidget {
@@ -78,7 +79,11 @@ class _DashboardPageState extends State<DashboardPage> {
           subtitle: '${c.code} · ${c.name}${c.term.isEmpty ? '' : ' · ${c.term}'}',
           actions: [
             FilledButton.icon(
-              onPressed: () => widget.onNavigate(4),
+              onPressed: _sessions.isEmpty
+                  ? () => widget.onNavigate(4)
+                  : () => Navigator.of(context)
+                      .push(MaterialPageRoute(builder: (_) => SessionStartPage(sessionId: _sessions.first.id)))
+                      .then((_) => _load()),
               icon: const Icon(Icons.play_arrow_rounded, size: 18),
               label: const Text('Open session'),
             ),
@@ -129,7 +134,9 @@ class _DashboardPageState extends State<DashboardPage> {
                           Row(
                             children: [
                               FilledButton.icon(
-                                onPressed: () => widget.onNavigate(4),
+                                onPressed: () => Navigator.of(context)
+                                    .push(MaterialPageRoute(builder: (_) => SessionStartPage(sessionId: next.id)))
+                                    .then((_) => _load()),
                                 icon: const Icon(Icons.play_arrow_rounded, size: 18),
                                 label: const Text('Run session'),
                               ),

@@ -18,6 +18,7 @@ class _CoursesPageState extends State<CoursesPage> {
   List<Course> _courses = const [];
   List<Module> _modules = const [];
   Map<int, List<TblMaterial>> _materials = {};
+  Map<int, int> _moduleCounts = {};
   bool _loading = true;
 
   @override
@@ -30,14 +31,17 @@ class _CoursesPageState extends State<CoursesPage> {
     final courses = await Db.courses();
     final modules = widget.course == null ? <Module>[] : await Db.modules(widget.course!.id);
     final materials = <int, List<TblMaterial>>{};
+    final counts = <int, int>{};
     for (final m in modules) {
       materials[m.id] = await Db.materials(m.id);
+      counts[m.id] = await Db.moduleStudentCount(m.id);
     }
     if (!mounted) return;
     setState(() {
       _courses = courses;
       _modules = modules;
       _materials = materials;
+      _moduleCounts = counts;
       _loading = false;
     });
   }
@@ -100,8 +104,12 @@ class _CoursesPageState extends State<CoursesPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        scrollable: true,
         title: const Text('New module'),
-        content: SizedBox(width: 380, child: TextField(controller: title, decoration: field('Module title'))),
+        content: SizedBox(
+          width: 380,
+          child: TextField(controller: title, autofocus: true, decoration: field('Module title')),
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Add')),
@@ -110,6 +118,115 @@ class _CoursesPageState extends State<CoursesPage> {
     );
     if (ok != true || title.text.trim().isEmpty || widget.course == null) return;
     await Db.insert('modules', {'course_id': widget.course!.id, 'title': title.text.trim(), 'position': _modules.length});
+    await _load();
+  }
+
+  Future<void> _moduleStudents(Module module) async {
+    final course = widget.course;
+    if (course == null) return;
+    final roster = await Db.courseStudents(course.id);
+    final memberIds = {for (final s in await Db.moduleStudents(module.id)) s.id};
+    final name = TextEditingController();
+    final number = TextEditingController();
+    var gender = 'M';
+    var working = {...memberIds};
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          scrollable: true,
+          title: Text('Students · ${module.title}'),
+          content: SizedBox(
+            width: 460,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('${working.length} of ${roster.length} students are in this module',
+                    style: const TextStyle(fontSize: 12.5, color: T.muted)),
+                const SizedBox(height: 8),
+                for (final s in roster)
+                  CheckboxListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    value: working.contains(s.id),
+                    title: Text(s.name, style: const TextStyle(fontSize: 13)),
+                    subtitle: Text('${s.number} · ${s.gender == 'F' ? 'Female' : 'Male'}', style: const TextStyle(fontSize: 11.5)),
+                    onChanged: (v) => setLocal(() {
+                      if (v == true) {
+                        working.add(s.id);
+                      } else {
+                        working.remove(s.id);
+                      }
+                    }),
+                  ),
+                const Divider(height: 24),
+                const Text('Add a new student to this module', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: T.inkSoft)),
+                const SizedBox(height: 8),
+                TextField(controller: name, decoration: field('Full name')),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(child: TextField(controller: number, decoration: field('Student number'))),
+                    const SizedBox(width: 10),
+                    SegmentedButton<String>(
+                      segments: const [
+                        ButtonSegment(value: 'M', label: Text('M')),
+                        ButtonSegment(value: 'F', label: Text('F')),
+                      ],
+                      selected: {gender},
+                      onSelectionChanged: (v) => setLocal(() => gender = v.first),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton.icon(
+                    onPressed: () async {
+                      if (name.text.trim().isEmpty) return;
+                      final id = await Db.insert('students', {
+                        'name': name.text.trim(),
+                        'student_no': number.text.trim(),
+                        'gender': gender,
+                        'email': '',
+                        'active': 1,
+                        'created_at': DateTime.now().toIso8601String(),
+                      });
+                      await Db.insert('enrollments', {'course_id': course.id, 'student_id': id});
+                      setLocal(() {
+                        working.add(id);
+                        name.clear();
+                        number.clear();
+                      });
+                      final refreshed = await Db.courseStudents(course.id);
+                      if (ctx.mounted) {
+                        setLocal(() => roster
+                          ..clear()
+                          ..addAll(refreshed));
+                      }
+                    },
+                    icon: const Icon(Icons.person_add_alt_1_outlined, size: 16),
+                    label: const Text('Add student'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
+          ],
+        ),
+      ),
+    );
+    if (saved != true) return;
+    for (final s in roster) {
+      final shouldBe = working.contains(s.id);
+      final was = memberIds.contains(s.id);
+      if (shouldBe != was) await Db.setModuleStudent(module.id, s.id, shouldBe);
+    }
     await _load();
   }
 
@@ -122,6 +239,7 @@ class _CoursesPageState extends State<CoursesPage> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => AlertDialog(
+          scrollable: true,
           title: Text('Material · ${module.title}'),
           content: SizedBox(
             width: 460,
@@ -238,6 +356,16 @@ class _CoursesPageState extends State<CoursesPage> {
                             const Icon(Icons.folder_outlined, size: 18, color: T.indigo),
                             const SizedBox(width: 8),
                             Expanded(child: Text(m.title, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: T.ink))),
+                          ],
+                        ),
+                        Wrap(
+                          spacing: 4,
+                          children: [
+                            TextButton.icon(
+                              onPressed: () => _moduleStudents(m),
+                              icon: const Icon(Icons.groups_2_outlined, size: 16),
+                              label: Text('Students (${_moduleCounts[m.id] ?? 0})'),
+                            ),
                             TextButton.icon(onPressed: () => _addMaterial(m), icon: const Icon(Icons.add, size: 16), label: const Text('Material')),
                           ],
                         ),

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../db.dart';
 import '../models.dart';
 import '../theme.dart';
+import 'session_start.dart';
 import 'widgets.dart';
 
 class SessionsPage extends StatefulWidget {
@@ -139,7 +140,7 @@ class _SessionsPageState extends State<SessionsPage> {
                       const SizedBox(width: 10),
                       FilledButton(
                         style: FilledButton.styleFrom(backgroundColor: T.indigoSoft, foregroundColor: T.indigo),
-                        onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => SessionRunPage(sessionId: s.id))).then((_) => _load()),
+                        onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => SessionStartPage(sessionId: s.id))).then((_) => _load()),
                         child: const Text('Open'),
                       ),
                     ],

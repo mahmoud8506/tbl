@@ -193,6 +193,12 @@ class Db {
       link TEXT,
       created_at TEXT NOT NULL
     )''',
+    '''CREATE TABLE IF NOT EXISTS module_students(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      module_id INTEGER NOT NULL REFERENCES modules(id) ON DELETE CASCADE,
+      student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+      UNIQUE(module_id, student_id)
+    )''',
     '''CREATE TABLE IF NOT EXISTS students(
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       name TEXT NOT NULL,
@@ -348,6 +354,24 @@ class Db {
 
   static Future<List<TblMaterial>> materials(int moduleId) async =>
       (await q('SELECT * FROM materials WHERE module_id = ? ORDER BY id', [moduleId])).map(TblMaterial.from).toList();
+
+  static Future<List<Student>> moduleStudents(int moduleId) async => (await q(
+        'SELECT s.* FROM students s JOIN module_students m ON m.student_id = s.id WHERE m.module_id = ? AND s.active = 1 ORDER BY s.name',
+        [moduleId],
+      ))
+          .map(Student.from)
+          .toList();
+
+  static Future<int> moduleStudentCount(int moduleId) async =>
+      count('SELECT COUNT(*) FROM module_students WHERE module_id = ?', [moduleId]);
+
+  static Future<void> setModuleStudent(int moduleId, int studentId, bool member) async {
+    if (member) {
+      await exec('INSERT OR IGNORE INTO module_students(module_id, student_id) VALUES(?, ?)', [moduleId, studentId]);
+    } else {
+      await exec('DELETE FROM module_students WHERE module_id = ? AND student_id = ?', [moduleId, studentId]);
+    }
+  }
 
   static Future<List<Student>> students() async =>
       (await q('SELECT * FROM students WHERE active = 1 ORDER BY name')).map(Student.from).toList();

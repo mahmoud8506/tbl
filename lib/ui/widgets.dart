@@ -35,24 +35,29 @@ class AppCard extends StatelessWidget {
           if (title != null)
             Padding(
               padding: headerPadding,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(title!, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: T.ink)),
-                        if (subtitle != null) ...[
-                          const SizedBox(height: 3),
-                          Text(subtitle!, style: const TextStyle(fontSize: 12.5, color: T.muted)),
-                        ],
-                      ],
-                    ),
-                  ),
-                  if (trailing != null) trailing!,
-                ],
-              ),
+              child: LayoutBuilder(builder: (context, c) {
+                final heading = Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title!, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: T.ink)),
+                    if (subtitle != null) ...[
+                      const SizedBox(height: 3),
+                      Text(subtitle!, style: const TextStyle(fontSize: 12.5, color: T.muted)),
+                    ],
+                  ],
+                );
+                if (trailing == null) return heading;
+                if (c.maxWidth < 520) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [heading, const SizedBox(height: 10), trailing!],
+                  );
+                }
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [Expanded(child: heading), trailing!],
+                );
+              }),
             ),
           Padding(padding: padding, child: child),
         ],
@@ -69,26 +74,37 @@ class PageHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final heading = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: T.ink, letterSpacing: -0.4)),
+        if (subtitle != null) ...[
+          const SizedBox(height: 4),
+          Text(subtitle!, style: const TextStyle(fontSize: 13, color: T.muted)),
+        ],
+      ],
+    );
     return Padding(
       padding: const EdgeInsets.only(bottom: 18),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: T.ink, letterSpacing: -0.4)),
-                if (subtitle != null) ...[
-                  const SizedBox(height: 4),
-                  Text(subtitle!, style: const TextStyle(fontSize: 13, color: T.muted)),
-                ],
-              ],
-            ),
-          ),
-          ...actions,
-        ],
-      ),
+      child: LayoutBuilder(builder: (context, c) {
+        if (actions.isEmpty) return heading;
+        // On a phone the buttons go under the title instead of squeezing it to
+        // one letter per line.
+        if (c.maxWidth < 640) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              heading,
+              const SizedBox(height: 12),
+              Wrap(spacing: 8, runSpacing: 8, children: actions),
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [Expanded(child: heading), ...actions],
+        );
+      }),
     );
   }
 }
