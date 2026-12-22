@@ -65,6 +65,11 @@ class PdfDoc {
 
   /// Starts a fresh page and puts the flow back at the top.
   void newPage() {
+    // A page that was never written to is not worth a blank sheet.
+    if (_current.isEmpty) {
+      _y = 786;
+      return;
+    }
     _current = [];
     _pages.add(_current);
     _y = 786;
