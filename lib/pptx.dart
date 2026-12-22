@@ -54,14 +54,15 @@ Uint8List buildQuestionDeck({
 String _coverSlide(String title, String subtitle, String date) {
   final b = StringBuffer();
   var id = 2;
-  b.write(_shapeText(id++, 'Title', 1219200, 2400000, 9753600, 1400000, [title], size: 4000, bold: true));
+  b.write(_rect(id++, 1219200, 2286000, 9753600, 3100000, _bgPanel, radius: '6000'));
+  b.write(_shapeText(id++, 'Title', 1463040, 2560320, 9265920, 1400000, [title], size: 4000, bold: true, color: 'FFFFFF'));
   if (subtitle.trim().isNotEmpty) {
-    b.write(_shapeText(id++, 'Subtitle', 1219200, 3900000, 9753600, 700000, [subtitle], size: 2000, color: '4F46E5'));
+    b.write(_shapeText(id++, 'Subtitle', 1463040, 4000000, 9265920, 700000, [subtitle], size: 2000, color: 'A5B4FC'));
   }
   if (date.trim().isNotEmpty) {
-    b.write(_shapeText(id++, 'Date', 1219200, 4600000, 9753600, 500000, [date], size: 1600, color: '6B7280'));
+    b.write(_shapeText(id++, 'Date', 1463040, 4700000, 9265920, 500000, [date], size: 1600, color: 'C7D2FE'));
   }
-  b.write(_shapeText(id++, 'Brand', 1219200, 5486400, 9753600, 400000, ['TBL · Team-based learning'], size: 1200, color: '9CA3AF'));
+  b.write(_shapeText(id++, 'Brand', 1219200, 5669280, 9753600, 400000, ['TBL · Team-based learning'], size: 1200, color: '6B7280'));
   return _slide(b.toString());
 }
 
@@ -69,10 +70,10 @@ String _coverSlide(String title, String subtitle, String date) {
 String _teamsSlide(String header, List<({String name, List<String> members})> teams) {
   final b = StringBuffer();
   var id = 2;
-  b.write(_shapeText(id++, 'Header', 609600, 274320, 8000000, 400000, [header], size: 1200, color: '6B7280'));
+  b.write(_shapeText(id++, 'Header', 609600, 274320, 8000000, 400000, [header], size: 1200, color: 'A5B4FC'));
   b.write(_shapeText(id++, 'Progress', 10000000, 274320, 2000000, 400000, ['Teams'],
-      size: 1200, color: '6B7280', align: 'r'));
-  b.write(_shapeText(id++, 'Title', 609600, 822960, 10972800, 600000, ['Teams'], size: 3000, bold: true));
+      size: 1200, color: 'A5B4FC', align: 'r'));
+  b.write(_shapeText(id++, 'Title', 609600, 731520, 10972800, 600000, ['Teams'], size: 3000, bold: true, color: 'FFFFFF'));
   final cols = teams.length <= 4 ? 2 : 3;
   final rows = (teams.length / cols).ceil();
   final colW = 10972800 ~/ cols;
@@ -82,10 +83,11 @@ String _teamsSlide(String header, List<({String name, List<String> members})> te
     final r = i ~/ cols;
     final x = 609600 + c * colW;
     final y = 1600200 + r * rowH;
-    b.write(_shapeText(id++, 'Team $i', x, y, colW - 200000, 400000, [teams[i].name], size: 1600, bold: true, color: '4F46E5'));
+    b.write(_rect(id++, x, y - 60000, colW - 240000, rowH - 120000, 'FFFFFF', radius: '5000'));
+    b.write(_shapeText(id++, 'Team $i', x + 90000, y, colW - 420000, 380000, [teams[i].name], size: 1500, bold: true, color: '4F46E5'));
     final lines = [for (final m in teams[i].members) '· $m'];
     if (lines.isNotEmpty) {
-      b.write(_shapeText(id++, 'Members $i', x, y + 420000, colW - 200000, rowH - 460000, lines, size: 1200, color: '374151'));
+      b.write(_shapeText(id++, 'Members $i', x + 90000, y + 360000, colW - 420000, rowH - 460000, lines, size: 1100, color: '374151'));
     }
   }
   return _slide(b.toString());
@@ -104,6 +106,18 @@ String _shapeText(int id, String name, int x, int y, int w, int h, List<String> 
       '<p:txBody><a:bodyPr wrap="square" anchor="t"><a:normAutofit/></a:bodyPr><a:lstStyle/>$paras</p:txBody></p:sp>';
 }
 
+/// A filled rectangle, used for the branded background and the white cards.
+String _rect(int id, int x, int y, int w, int h, String color, {String? radius, int lineAlpha = 0}) {
+  final geom = radius == null
+      ? '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
+      : '<a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj" fmla="val $radius"/></a:avLst></a:prstGeom>';
+  return '<p:sp><p:nvSpPr><p:cNvPr id="$id" name="Shape $id"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>'
+      '<p:spPr><a:xfrm><a:off x="$x" y="$y"/><a:ext cx="$w" cy="$h"/></a:xfrm>$geom'
+      '<a:solidFill><a:srgbClr val="$color"/></a:solidFill>'
+      '${lineAlpha == 0 ? '<a:ln><a:noFill/></a:ln>' : ''}</p:spPr>'
+      '<p:txBody><a:bodyPr/><a:lstStyle/><a:p/></p:txBody></p:sp>';
+}
+
 String _circle(int id, int x, int y, int d, String letter) {
   return '<p:sp><p:nvSpPr><p:cNvPr id="$id" name="Letter $letter"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>'
       '<p:spPr><a:xfrm><a:off x="$x" y="$y"/><a:ext cx="$d" cy="$d"/></a:xfrm>'
@@ -115,10 +129,23 @@ String _circle(int id, int x, int y, int d, String letter) {
       '<a:t>${_esc(letter)}</a:t></a:r></a:p></p:txBody></p:sp>';
 }
 
+/// The app's deep indigo behind every slide, with a teal band along the top.
+const _bgDeep = '13112F';
+const _bgPanel = '1B1846';
+const _accentTeal = '0D9488';
+
 String _slide(String body) => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
     '<p:sld xmlns:a="$_nsA" xmlns:r="$_nsR" xmlns:p="$_nsP"><p:cSld><p:spTree>'
     '<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>'
     '<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>'
+    '<p:sp><p:nvSpPr><p:cNvPr id="900" name="Background"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>'
+    '<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="$_slideW" cy="$_slideH"/></a:xfrm>'
+    '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="$_bgDeep"/></a:solidFill>'
+    '<a:ln><a:noFill/></a:ln></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p/></p:txBody></p:sp>'
+    '<p:sp><p:nvSpPr><p:cNvPr id="901" name="Accent"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>'
+    '<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="$_slideW" cy="82296"/></a:xfrm>'
+    '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="$_accentTeal"/></a:solidFill>'
+    '<a:ln><a:noFill/></a:ln></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p/></p:txBody></p:sp>'
     '$body'
     '</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>';
 
@@ -126,12 +153,14 @@ String _questionSlide(DeckQuestion q, String header, int n, int total) {
   final b = StringBuffer();
   var id = 2;
   // header line
-  b.write(_shapeText(id++, 'Header', 609600, 274320, 8000000, 400000, [header], size: 1200, color: '6B7280'));
+  b.write(_shapeText(id++, 'Header', 609600, 274320, 8000000, 400000, [header], size: 1200, color: 'A5B4FC'));
   b.write(_shapeText(id++, 'Progress', 10000000, 274320, 2000000, 400000, ['Question $n of $total'],
-      size: 1200, color: '6B7280', align: 'r'));
-  // question text
-  b.write(_shapeText(id++, 'Question', 609600, 822960, 10972800, 1900000, [q.stem], size: 2600, bold: true));
-  var y = 2926080;
+      size: 1200, color: 'A5B4FC', align: 'r'));
+  // white card behind the question, so the text keeps high contrast
+  b.write(_rect(id++, 548640, 731520, 11094720, 1600200, 'FFFFFF', radius: '4000'));
+  b.write(_shapeText(id++, 'Question', 731520, 868680, 10789920, 1400000, [q.stem], size: 2600, bold: true));
+  var y = 2560320;
+  b.write(_rect(id++, 548640, 2468880, 11094720, 4206240, 'FFFFFF', radius: '3000'));
   final rows = q.options.isEmpty ? <String>[] : q.options;
   final letters = q.kind == 'tf' ? 'TF' : 'ABCDE';
   for (var i = 0; i < rows.length; i++) {
@@ -149,10 +178,11 @@ String _questionSlide(DeckQuestion q, String header, int n, int total) {
 String _answerKeySlide(List<DeckQuestion> questions, String header) {
   final b = StringBuffer();
   var id = 2;
-  b.write(_shapeText(id++, 'Header', 609600, 274320, 8000000, 400000, [header], size: 1200, color: '6B7280'));
+  b.write(_shapeText(id++, 'Header', 609600, 274320, 8000000, 400000, [header], size: 1200, color: 'A5B4FC'));
   b.write(_shapeText(id++, 'Progress', 10000000, 274320, 2000000, 400000, ['Answer key'],
-      size: 1200, color: '6B7280', align: 'r'));
-  b.write(_shapeText(id++, 'Title', 609600, 822960, 10972800, 700000, ['Answer key'], size: 3000, bold: true));
+      size: 1200, color: 'A5B4FC', align: 'r'));
+  b.write(_shapeText(id++, 'Title', 609600, 731520, 10972800, 600000, ['Answer key'], size: 3000, bold: true, color: 'FFFFFF'));
+  b.write(_rect(id++, 548640, 1554480, 11094720, 4754880, 'FFFFFF', radius: '3000'));
   // two columns of answers
   final half = (questions.length / 2).ceil();
   final left = <String>[];
@@ -163,8 +193,8 @@ String _answerKeySlide(List<DeckQuestion> questions, String header) {
     final line = '${i + 1}. ${q.kind == 'tf' ? (answer.toUpperCase().startsWith('T') ? 'True' : 'False') : answer}';
     (i < half ? left : right).add(line);
   }
-  b.write(_shapeText(id++, 'KeyLeft', 609600, 1737360, 5300000, 4800000, left, size: 1500, color: '374151'));
-  b.write(_shapeText(id++, 'KeyRight', 6300000, 1737360, 5300000, 4800000, right, size: 1500, color: '374151'));
+  b.write(_shapeText(id++, 'KeyLeft', 731520, 1737360, 5100000, 4400000, left, size: 1500, color: '111827'));
+  b.write(_shapeText(id++, 'KeyRight', 6300000, 1737360, 5100000, 4400000, right, size: 1500, color: '111827'));
   return _slide(b.toString());
 }
 
