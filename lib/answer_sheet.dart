@@ -103,7 +103,7 @@ void _drawSheet(
   final bubbleR = (rowH * 0.24).clamp(2.6, 4.2);
   final bubbleStep = (bubbleR * 3.4).clamp(8.0, 13.0);
   final meX = left + 16;
-  final teamX = left + 16 + 5 * bubbleStep + 14;
+  final teamX = left + 16 + 5 * bubbleStep + 34;
   doc.textAt(left, y, 'Q', size: 6.5, bold: true);
   doc.textAt(meX, y, 'My answer', size: 6, bold: true);
   doc.textAt(teamX, y, 'Team answer', size: 6, bold: true);
