@@ -39,8 +39,8 @@ Uint8List buildAnswerSheets({
   final cellH = (pageH - margin * 2 - gap * 2) / 3;
 
   // How many question rows fit in one cell.
-  const headerSpace = 74.0;
-  const rowH = 10.5;
+  const headerSpace = 80.0;
+  const rowH = 13.0;
   final perSheet = max(1, ((cellH - headerSpace) / rowH).floor());
 
   final slots = <({SheetStudent st, List<SheetQuestion> qs, int part, int parts, int offset})>[];
@@ -120,8 +120,8 @@ void _drawSheet(
         doc.circleAt(cx, y + 2, bubbleR);
         doc.circleAt(teamX + o * bubbleStep + 3, y + 2, bubbleR);
         if (o < letters.length) {
-          doc.textAt(cx - 1.4, y - 4.5, letters[o], size: 4.5);
-          doc.textAt(teamX + o * bubbleStep + 1.6, y - 4.5, letters[o], size: 4.5);
+          doc.textAt(cx - 1.5, y - 5.6, letters[o], size: 5);
+          doc.textAt(teamX + o * bubbleStep + 1.5, y - 5.6, letters[o], size: 5);
         }
       }
     }
