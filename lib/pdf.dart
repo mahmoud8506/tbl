@@ -63,6 +63,42 @@ class PdfDoc {
 
   void muted(String text, {double indent = 0}) => _line(text, size: 9.5, indent: indent, gapAfter: 3);
 
+  /// Starts a fresh page and puts the flow back at the top.
+  void newPage() {
+    _current = [];
+    _pages.add(_current);
+    _y = 786;
+  }
+
+  /// Absolute text, for layouts the flow writer cannot express (a bubble sheet
+  /// placed in a grid, for example).
+  void textAt(double x, double y, String text, {double size = 9, bool bold = false}) {
+    final font = bold ? '/F2' : '/F1';
+    _current.add('BT $font ${size.toStringAsFixed(1)} Tf ${x.toStringAsFixed(2)} ${y.toStringAsFixed(2)} Td (${_escape(_ascii(text))}) Tj ET');
+  }
+
+  void lineAt(double x1, double y1, double x2, double y2, {double width = 0.6, double gray = 0.55}) {
+    _current.add(
+        '${gray.toStringAsFixed(2)} G ${width.toStringAsFixed(2)} w ${x1.toStringAsFixed(2)} ${y1.toStringAsFixed(2)} m ${x2.toStringAsFixed(2)} ${y2.toStringAsFixed(2)} l S'),
+  }
+
+  void rectAt(double x, double y, double w, double h, {double width = 0.7, double gray = 0.75}) {
+    _current.add(
+        '${gray.toStringAsFixed(2)} G ${width.toStringAsFixed(2)} w ${x.toStringAsFixed(2)} ${y.toStringAsFixed(2)} ${w.toStringAsFixed(2)} ${h.toStringAsFixed(2)} re S'),
+  }
+
+  /// A small circle, drawn as four bezier arcs. Used for answer bubbles.
+  void circleAt(double x, double y, double r, {double width = 0.7, double gray = 0.35}) {
+    final k = r * 0.5523;
+    final b = StringBuffer('${gray.toStringAsFixed(2)} G ${width.toStringAsFixed(2)} w ');
+    b.write('${(x + r).toStringAsFixed(2)} ${y.toStringAsFixed(2)} m ');
+    b.write('${(x + r).toStringAsFixed(2)} ${(y + k).toStringAsFixed(2)} ${(x + k).toStringAsFixed(2)} ${(y + r).toStringAsFixed(2)} ${x.toStringAsFixed(2)} ${(y + r).toStringAsFixed(2)} c ');
+    b.write('${(x - k).toStringAsFixed(2)} ${(y + r).toStringAsFixed(2)} ${(x - r).toStringAsFixed(2)} ${(y + k).toStringAsFixed(2)} ${(x - r).toStringAsFixed(2)} ${y.toStringAsFixed(2)} c ');
+    b.write('${(x - r).toStringAsFixed(2)} ${(y - k).toStringAsFixed(2)} ${(x - k).toStringAsFixed(2)} ${(y - r).toStringAsFixed(2)} ${x.toStringAsFixed(2)} ${(y - r).toStringAsFixed(2)} c ');
+    b.write('${(x + k).toStringAsFixed(2)} ${(y - r).toStringAsFixed(2)} ${(x + r).toStringAsFixed(2)} ${(y - k).toStringAsFixed(2)} ${(x + r).toStringAsFixed(2)} ${y.toStringAsFixed(2)} c S');
+    _current.add(b.toString());
+  }
+
   void gap([double h = 8]) {
     _breakIfNeeded(h);
     _y -= h;

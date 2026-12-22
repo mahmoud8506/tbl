@@ -1,8 +1,10 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
+import '../answer_sheet.dart';
 import '../db.dart';
 import '../models.dart';
+import '../save_file.dart';
 import '../theme.dart';
 import '../xlsx.dart';
 import 'session_page.dart';
@@ -25,6 +27,7 @@ class _SessionStartPageState extends State<SessionStartPage> {
   int _teams = 0;
   int _questions = 0;
   List<TblMaterial> _materials = const [];
+  List<Question> _questionsForSheet = const [];
   List<Student> _attendees = const [];
   List<Student> _courseStudents = const [];
   bool _loading = true;
@@ -49,6 +52,7 @@ class _SessionStartPageState extends State<SessionStartPage> {
       final questions = await Db.count('SELECT COUNT(*) FROM session_questions WHERE session_id = ?', [widget.sessionId]);
       final materials = await Db.sessionMaterials(widget.sessionId);
       final attendees = await Db.attendeeStudents(widget.sessionId);
+      final sheetQuestions = await Db.sessionQuestions(widget.sessionId);
       final roster = await Db.courseStudents(session.courseId);
       if (!mounted) return;
       setState(() {
@@ -59,6 +63,7 @@ class _SessionStartPageState extends State<SessionStartPage> {
         _questions = questions;
         _materials = materials;
         _attendees = attendees;
+        _questionsForSheet = sheetQuestions;
         _courseStudents = roster;
         _loading = false;
       });
@@ -118,6 +123,49 @@ class _SessionStartPageState extends State<SessionStartPage> {
       'created_at': DateTime.now().toIso8601String(),
     });
     await _load();
+  }
+
+  /// A bubble sheet for every student in this session: six to an A4 page, each
+  /// with the student's name, number and team, their own answer row and the
+  /// team's answer row.
+  Future<void> _exportSheets() async {
+    final s = _session;
+    if (s == null) return;
+    final people = _attendees.isNotEmpty ? _attendees : _courseStudents;
+    if (people.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No students in this session yet.')));
+      return;
+    }
+    final course = await Db.course(s.courseId);
+    final teams = await Db.teams(s.id);
+    final teamOf = await Db.teamOfStudent(s.id);
+    final teamName = {for (final t in teams) t.id: t.name};
+    final questions = <SheetQuestion>[];
+    for (final q in _questionsForSheet) {
+      var options = 0;
+      if (q.type == 'tf') {
+        options = 2;
+      } else if (q.type == 'mcq' || q.type == 'multi') {
+        options = (await Db.options(q.id)).length;
+        if (options == 0) options = 4;
+      }
+      questions.add(SheetQuestion(options: options));
+    }
+    final bytes = buildAnswerSheets(
+      courseCode: (course?.code?.isNotEmpty ?? false) ? course!.code! : (course?.name ?? 'TBL'),
+      sessionTitle: s.title,
+      date: s.date,
+      students: [
+        for (final st in people)
+          SheetStudent(name: st.name, number: st.number, team: teamName[teamOf[st.id]] ?? ''),
+      ],
+      questions: questions,
+    );
+    final where = await saveBytes('TBL-answer-sheets-${s.date}.pdf', bytes, mime: 'application/pdf');
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('${people.length} answer sheets saved to $where')),
+    );
   }
 
   /// Picks from the course roster and checks the chosen students in.
@@ -273,15 +321,26 @@ class _SessionStartPageState extends State<SessionStartPage> {
                         ],
                       ),
                       const SizedBox(height: 16),
-                      FilledButton.icon(
-                        onPressed: s == null
-                            ? null
-                            : () async {
-                                await Navigator.of(context).push(MaterialPageRoute(builder: (_) => SessionRunPage(sessionId: s.id)));
-                                await _load();
-                              },
-                        icon: const Icon(Icons.play_arrow_rounded, size: 18),
-                        label: const Text('Start the session'),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 10,
+                        children: [
+                          FilledButton.icon(
+                            onPressed: s == null
+                                ? null
+                                : () async {
+                                    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => SessionRunPage(sessionId: s.id)));
+                                    await _load();
+                                  },
+                            icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                            label: const Text('Start the session'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: s == null ? null : _exportSheets,
+                            icon: const Icon(Icons.grid_on_outlined, size: 17),
+                            label: const Text('Answer sheets (PDF)'),
+                          ),
+                        ],
                       ),
                     ],
                   ),
