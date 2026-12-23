@@ -190,10 +190,25 @@ class Db {
   /// answer or a peer rating changed, not what it was.
   static const _quietTables = {'responses', 'team_responses', 'peer_ratings', 'preparation', 'attendance'};
 
+  /// Rows that are part of another record (a step of a session, a question
+  /// attached to it, a member of a team). Logging each one buries the entry the
+  /// teacher cares about, so they are not logged on their own.
+  static const _skipTables = {
+    'session_questions',
+    'session_steps',
+    'team_members',
+    'module_students',
+    'enrollments',
+    'question_options',
+    'step_extensions',
+    'session_reports',
+    'app_meta',
+  };
+
   /// One line in the activity log. Never throws: a failed log must not fail the
   /// write it describes.
   static Future<void> _audit(String action, String table, {Object? entityId, Map<String, Object?>? values, String? where}) async {
-    if (table == 'audit_log') return;
+    if (table == 'audit_log' || _skipTables.contains(table)) return;
     try {
       final detail = values == null
           ? (where ?? '')
