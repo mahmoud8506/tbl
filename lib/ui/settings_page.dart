@@ -1,3 +1,7 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../db.dart';
@@ -61,6 +65,94 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  /// The full backup: every table, every row, as one JSON file. This is the
+  /// file to take before uninstalling the app, because it is the only copy that
+  /// can put the app back exactly as it was.
+  Future<void> _fullBackup() async {
+    final data = await Db.fullBackup();
+    final tables = (data['tables'] as Map).cast<String, Object?>();
+    final counts = {for (final e in tables.entries) e.key: (e.value as List).length};
+    final total = counts.values.fold<int>(0, (a, b) => a + b);
+    final bytes = Uint8List.fromList(utf8.encode(const JsonEncoder.withIndent('  ').convert(data)));
+    final where = await saveBytes('TBL-backup-${DateTime.now().toIso8601String().substring(0, 10)}.json', bytes,
+        mime: 'application/json');
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Backup written'),
+        content: DialogBody(
+          maxWidth: 460,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('$where', style: const TextStyle(fontSize: 12, color: T.inkSoft)),
+              const SizedBox(height: 10),
+              Text('$total rows from ${counts.length} tables, everything in the app:',
+                  style: const TextStyle(fontSize: 12.5, color: T.muted)),
+              const SizedBox(height: 8),
+              for (final e in counts.entries)
+                if (e.value > 0)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Row(
+                      children: [
+                        Expanded(child: Text(e.key, style: const TextStyle(fontSize: 12, color: T.inkSoft))),
+                        Text('${e.value}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: T.ink)),
+                      ],
+                    ),
+                  ),
+            ],
+          ),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
+      ),
+    );
+  }
+
+  /// Puts a backup back. Everything in the app is replaced by the file.
+  Future<void> _restore() async {
+    final picked = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['json']);
+    final file = picked.firstOrNull;
+    if (file == null) return;
+    final text = utf8.decode(await file.readAsBytes());
+    Map<String, Object?> data;
+    try {
+      data = (jsonDecode(text) as Map).cast<String, Object?>();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('That file is not a TBL backup.')));
+      return;
+    }
+    if (data['app'] != 'TBL' || data['tables'] is! Map) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('That file is not a TBL backup.')));
+      return;
+    }
+    final tables = (data['tables'] as Map);
+    final total = tables.values.fold<int>(0, (a, b) => a + (b is List ? b.length : 0));
+    if (!mounted) return;
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Restore this backup?'),
+        content: Text('Everything in the app now is deleted and replaced by the file: $total rows taken '
+            '${data['taken_at']}. This cannot be undone, so take a backup of the current state first if you are not sure.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Replace everything')),
+        ],
+      ),
+    );
+    if (sure != true) return;
+    final restored = await Db.restoreBackup(data);
+    await _load();
+    if (!mounted) return;
+    final rows = restored.values.fold<int>(0, (a, b) => a + b);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Restored $rows rows')));
+  }
+
   Future<void> _exportEverything() async {
     final courses = await Db.courses();
     final students = await Db.students();
@@ -115,7 +207,17 @@ class _SettingsPageState extends State<SettingsPage> {
               const SizedBox(height: 16),
               Row(
                 children: [
-                  FilledButton.icon(onPressed: _exportEverything, icon: const Icon(Icons.download_outlined, size: 17), label: const Text('Export a copy (Excel)')),
+                  FilledButton.icon(
+                    onPressed: _fullBackup,
+                    icon: const Icon(Icons.backup_outlined, size: 17),
+                    label: const Text('Back up everything'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _restore,
+                    icon: const Icon(Icons.restore_outlined, size: 17),
+                    label: const Text('Restore a backup'),
+                  ),
+                  OutlinedButton.icon(onPressed: _exportEverything, icon: const Icon(Icons.download_outlined, size: 17), label: const Text('Export a summary (Excel)')),
                 ],
               ),
             ],

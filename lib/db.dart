@@ -250,6 +250,79 @@ class Db {
     return n;
   }
 
+  /// Every table, parents first, so a restore can put them back in this order.
+  static const backupTables = <String>[
+    'courses',
+    'modules',
+    'materials',
+    'students',
+    'enrollments',
+    'module_students',
+    'questions',
+    'question_options',
+    'sessions',
+    'session_steps',
+    'session_questions',
+    'teams',
+    'team_members',
+    'attendance',
+    'preparation',
+    'responses',
+    'team_responses',
+    'peer_ratings',
+    'session_materials',
+    'schedule_items',
+    'step_extensions',
+    'session_reports',
+    'app_meta',
+    'audit_log',
+  ];
+
+  /// The whole database as plain JSON, every table and every row. This is what
+  /// has to survive an uninstall, so it is the file to take before removing the
+  /// app.
+  static Future<Map<String, Object?>> fullBackup() async {
+    final tables = <String, Object?>{};
+    for (final t in backupTables) {
+      tables[t] = await q('SELECT * FROM $t');
+    }
+    return {
+      'app': 'TBL',
+      'format': 1,
+      'taken_at': DateTime.now().toIso8601String(),
+      'tables': tables,
+    };
+  }
+
+  /// Puts a backup back: every table is emptied and refilled from the file.
+  /// Returns how many rows went in, per table, so the caller can show it.
+  static Future<Map<String, int>> restoreBackup(Map<String, Object?> data) async {
+    final tables = (data['tables'] as Map?) ?? const {};
+    final restored = <String, int>{};
+    await exec('PRAGMA foreign_keys = OFF');
+    try {
+      for (final t in backupTables.reversed) {
+        await exec('DELETE FROM $t');
+      }
+      for (final t in backupTables) {
+        final rows = (tables[t] as List?) ?? const [];
+        for (final row in rows) {
+          if (row is! Map) continue;
+          final values = <String, Object?>{};
+          row.forEach((k, v) => values['$k'] = v);
+          if (values.isEmpty) continue;
+          final cols = values.keys.toList();
+          final marks = List.filled(cols.length, '?').join(',');
+          await exec('INSERT INTO $t(${cols.join(',')}) VALUES($marks)', values.values.toList());
+        }
+        restored[t] = rows.length;
+      }
+    } finally {
+      await exec('PRAGMA foreign_keys = ON');
+    }
+    return restored;
+  }
+
   /// The newest entries first, for the Settings screen.
   static Future<List<Map<String, Object?>>> auditLog({int limit = 100}) async =>
       q('SELECT * FROM audit_log ORDER BY id DESC LIMIT ?', [limit]);
