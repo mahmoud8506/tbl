@@ -20,6 +20,7 @@ class _ScanCheckInPageState extends State<ScanCheckInPage> {
     formats: const [BarcodeFormat.qrCode],
   );
   bool _handled = false;
+  bool _cameraFailed = false;
   String? _problem;
 
   @override
@@ -67,6 +68,12 @@ class _ScanCheckInPageState extends State<ScanCheckInPage> {
                   controller: _controller,
                   onDetect: _onDetect,
                   errorBuilder: (context, error) {
+                    if (!_cameraFailed) {
+                      // The frame is meaningless without a picture behind it.
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (mounted) setState(() => _cameraFailed = true);
+                      });
+                    }
                     // A phone with no usable camera must not be a dead end: the
                     // teacher still has the typed code and the checklist.
                     return Center(
@@ -90,18 +97,19 @@ class _ScanCheckInPageState extends State<ScanCheckInPage> {
                   },
                 ),
                 // The frame the teacher lines the code up in.
-                IgnorePointer(
-                  child: Center(
-                    child: Container(
-                      width: 240,
-                      height: 240,
-                      decoration: BoxDecoration(
-                        border: Border.all(color: T.indigo.withValues(alpha: 0.9), width: 3),
-                        borderRadius: BorderRadius.circular(18),
+                if (!_cameraFailed)
+                  IgnorePointer(
+                    child: Center(
+                      child: Container(
+                        width: 240,
+                        height: 240,
+                        decoration: BoxDecoration(
+                          border: Border.all(color: T.indigo.withValues(alpha: 0.9), width: 3),
+                          borderRadius: BorderRadius.circular(18),
+                        ),
                       ),
                     ),
                   ),
-                ),
               ],
             ),
           ),
@@ -123,7 +131,11 @@ class _ScanCheckInPageState extends State<ScanCheckInPage> {
                 ],
                 const SizedBox(height: 10),
                 OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Colors.white24)),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    backgroundColor: Colors.transparent,
+                    side: const BorderSide(color: Colors.white30),
+                  ),
                   onPressed: () => Navigator.of(context).pop(),
                   icon: const Icon(Icons.keyboard_outlined, size: 17),
                   label: const Text('Check in from the list instead'),
