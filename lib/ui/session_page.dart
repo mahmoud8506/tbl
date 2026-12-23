@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../db.dart';
+import '../save_file.dart';
+import '../pdf.dart';
 import '../models.dart';
 import '../theme.dart';
 import 'session_start.dart';
@@ -148,6 +150,44 @@ class _SessionsPageState extends State<SessionsPage> {
       code: finalCode,
     );
     await _load();
+  }
+
+  /// Copy a session as a template for the next run.
+  Future<void> _copySession(TblSession s) async {
+    final title = TextEditingController(text: '${s.title} (copy)');
+    final code = TextEditingController(text: s.code);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Copy this session as a template'),
+        content: DialogBody(
+          maxWidth: 440,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'The new session starts as planned with the same steps and timings, the same gate passwords, the same questions in the same order, and the same session material. Teams, answers, check-ins and peer ratings are not copied.',
+                style: TextStyle(fontSize: 12, color: T.muted),
+              ),
+              const SizedBox(height: 12),
+              TextField(controller: title, decoration: field('New title')),
+              const SizedBox(height: 12),
+              TextField(controller: code, decoration: field('Attendance code')),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Copy session')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await Db.copySession(s.id, title: title.text, code: code.text);
+    await _load();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Session copied as a template')));
   }
 
   /// Edit what a session carries: its title, the module it belongs to, the
@@ -342,6 +382,11 @@ class _SessionsPageState extends State<SessionsPage> {
                     final tools = Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        IconButton(
+                          tooltip: 'Copy as a template',
+                          onPressed: () => _copySession(s),
+                          icon: const Icon(Icons.copy_all_outlined, size: 17, color: T.faint),
+                        ),
                         IconButton(
                           tooltip: 'Edit session',
                           onPressed: () => _editSession(s),
@@ -771,6 +816,59 @@ class _SessionRunPageState extends State<SessionRunPage> {
     );
   }
 
+  /// The run sheet: what the teacher holds during the session. Every step with
+  /// its timing, its gate password, and how many questions it carries.
+  Future<void> _exportRunSheet() async {
+    final session = _session;
+    if (session == null) return;
+    final doc = PdfDoc(title: 'TBL run sheet');
+    doc.heading('Run sheet');
+    doc.text('${session.title}');
+    doc.muted('Session date ${session.date}   -   attendance code ${session.code}');
+    doc.gap(6);
+    doc.rule();
+
+    var total = 0;
+    for (final step in _steps) {
+      total += step.durationMin;
+    }
+    doc.text('${_steps.length} steps, $total minutes in total');
+    doc.gap(10);
+
+    for (var i = 0; i < _steps.length; i++) {
+      final step = _steps[i];
+      doc.subheading('${i + 1}. ${step.title}   (${step.durationMin} min)');
+      final gate = step.gatePassword ?? '';
+      if (gate.isNotEmpty) {
+        doc.text('Gate password: $gate');
+      }
+      final questions = step.kind == 'irat' || step.kind == 'trat'
+          ? _questions
+          : const <Question>[];
+      if (questions.isNotEmpty) {
+        doc.muted('${questions.length} question${questions.length == 1 ? '' : 's'} in this step');
+      }
+      if (step.startedAt != null && step.startedAt!.isNotEmpty) {
+        doc.muted('Started ${step.startedAt}');
+      }
+      if (step.endedAt != null && step.endedAt!.isNotEmpty) {
+        doc.muted('Ended ${step.endedAt}');
+      }
+      doc.gap(6);
+    }
+
+    doc.rule();
+    doc.muted('What to say: teams stay in their seats, phones face down between steps, '
+        'and the clarification step is for the questions the whole room missed.');
+
+    final bytes = doc.build();
+    final where = await saveBytes('TBL-run-sheet-${session.date}.pdf', bytes, mime: 'application/pdf');
+    await Db.exec('INSERT INTO session_reports(session_id, kind, name, created_at) VALUES(?,?,?,?)',
+        [session.id, 'runsheet', 'TBL-run-sheet-${session.date}.pdf', DateTime.now().toIso8601String()]);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Run sheet saved to $where')));
+  }
+
   /// Extra minutes granted to one student on the step that is open.
   Future<void> _addExtra(Student st, int minutes) async {
     final step = _current;
@@ -892,6 +990,12 @@ class _SessionRunPageState extends State<SessionRunPage> {
         leading: IconButton(icon: const Icon(Icons.arrow_back, color: T.ink), onPressed: () => Navigator.pop(context)),
         title: Text(_session?.title ?? 'Session', style: const TextStyle(color: T.ink, fontSize: 15.5, fontWeight: FontWeight.w600)),
         actions: [
+          if (_session != null)
+            IconButton(
+              tooltip: 'Run sheet (PDF)',
+              onPressed: _exportRunSheet,
+              icon: const Icon(Icons.print_outlined, size: 19, color: T.inkSoft),
+            ),
           if (_session != null)
             Padding(
               padding: const EdgeInsets.only(right: 8),

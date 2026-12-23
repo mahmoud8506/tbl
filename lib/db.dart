@@ -625,6 +625,58 @@ class Db {
     return id;
   }
 
+  /// Copies a session as a template for the next run: the same steps with
+  /// their timings and gate passwords, the same questions in the same order,
+  /// and the same session material. Teams, answers, check-ins and peer ratings
+  /// are deliberately left behind - a template is the plan, not the history.
+  static Future<int> copySession(int sessionId, {String? title, String? code}) async {
+    final src = await session_(sessionId);
+    if (src == null) throw Exception('That session no longer exists.');
+    final newTitle = title?.trim().isNotEmpty == true ? title!.trim() : '${src.title} (copy)';
+    final newCode = (code?.trim().isNotEmpty == true ? code!.trim() : src.code).toUpperCase();
+    final id = await insert('sessions', {
+      'course_id': src.courseId,
+      'module_id': src.moduleId,
+      'title': newTitle,
+      'session_date': today(),
+      'status': 'planned',
+      'attendance_code': newCode,
+      'current_step': 0,
+      'created_at': DateTime.now().toIso8601String(),
+    });
+    for (final st in await steps(sessionId)) {
+      await insert('session_steps', {
+        'session_id': id,
+        'kind': st.kind,
+        'title': st.title,
+        'position': st.position,
+        'duration_min': st.durationMin,
+        if ((st.gatePassword ?? '').isNotEmpty) 'gate_password': st.gatePassword,
+      });
+    }
+    final attached = await q('SELECT question_id, position, phase FROM session_questions WHERE session_id = ? ORDER BY position, id', [sessionId]);
+    for (final r in attached) {
+      await insert('session_questions', {
+        'session_id': id,
+        'question_id': r['question_id'],
+        'position': r['position'],
+        'phase': r['phase'],
+      });
+    }
+    final mats = await q('SELECT title, kind, body, link FROM session_materials WHERE session_id = ? ORDER BY id', [sessionId]);
+    for (final m in mats) {
+      await insert('session_materials', {
+        'session_id': id,
+        'title': m['title'],
+        'kind': m['kind'],
+        'body': m['body'],
+        'link': m['link'],
+        'created_at': DateTime.now().toIso8601String(),
+      });
+    }
+    return id;
+  }
+
   static Future<TblSession?> session(int id) async {
     final rows = await q('SELECT * FROM sessions WHERE id = ?', [id]);
     return rows.isEmpty ? null : TblSession.from(rows.first);
