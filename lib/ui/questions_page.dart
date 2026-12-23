@@ -173,8 +173,15 @@ class _QuestionBankPageState extends State<QuestionBankPage> {
     final bytes = await file.readAsBytes();
     final rows = readXlsx(bytes);
     var added = 0;
+    var updated = 0;
     int? lastCase;
     final moduleByName = {for (final m in _modules) m.title.toLowerCase(): m.id};
+    // Stems already in this course, so importing the same file twice updates
+    // instead of duplicating. This is what makes the round trip safe.
+    final existingByStem = <String, int>{};
+    for (final r in await Db.q('SELECT id, stem, parent_id FROM questions WHERE course_id = ?', [widget.course!.id])) {
+      if ((r['parent_id'] as int?) == null) existingByStem[(r['stem'] as String).trim().toLowerCase()] = r['id'] as int;
+    }
     for (var i = 0; i < rows.length; i++) {
       final row = rows[i];
       if (row.isEmpty) continue;
@@ -186,35 +193,53 @@ class _QuestionBankPageState extends State<QuestionBankPage> {
       final moduleId = row.length > 1 && moduleByName.containsKey(row[1].trim().toLowerCase()) ? moduleByName[row[1].trim().toLowerCase()] : _modules.isEmpty ? null : _modules.first.id;
       final answer = row.length > 3 ? row[3].trim() : '';
       final extras = [for (var k = 4; k < row.length; k++) row[k].trim()].where((e) => e.isNotEmpty).toList();
+      final known = existingByStem[stem.toLowerCase()];
       if (type.startsWith('case:')) {
         final childType = type.substring(5);
         final id = await _insertQuestion(widget.course!.id, moduleId, childType, stem, answer, extras, parentId: lastCase);
         if (id > 0) added++;
         continue;
       }
-      final id = await _insertQuestion(widget.course!.id, moduleId, type, stem, answer, extras);
-      if (id > 0) added++;
+      final id = await _insertQuestion(widget.course!.id, moduleId, type, stem, answer, extras, existingId: known);
+      if (id > 0) {
+        if (known == null) {
+          added++;
+          existingByStem[stem.toLowerCase()] = id;
+        } else {
+          updated++;
+        }
+      }
       if (type == 'case') lastCase = id;
     }
     await _load();
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Imported $added questions')));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(updated == 0 ? 'Imported $added questions' : 'Imported $added new questions and updated $updated that were already here')));
   }
 
-  Future<int> _insertQuestion(int courseId, int? moduleId, String type, String stem, String answer, List<String> extras, {int? parentId}) async {
-    final qid = await Db.insert('questions', {
+  Future<int> _insertQuestion(int courseId, int? moduleId, String type, String stem, String answer, List<String> extras,
+      {int? parentId, int? existingId}) async {
+    final values = <String, Object?>{
       'course_id': courseId,
       'module_id': moduleId,
       'type': type,
       'parent_id': parentId,
       'stem': stem,
-      'explanation': '',
       'difficulty': 'medium',
       'points': 1,
       'answer': answer,
       'tolerance': type == 'numeric' && extras.isNotEmpty ? double.tryParse(extras.first) ?? 0 : 0,
-      'created_at': DateTime.now().toIso8601String(),
-    });
+    };
+    final int qid;
+    if (existingId == null) {
+      qid = await Db.insert('questions', {...values, 'explanation': '', 'created_at': DateTime.now().toIso8601String()});
+    } else {
+      // A question with the same text already exists: the import updates it in
+      // place instead of adding a second copy, and its options are rewritten.
+      qid = existingId;
+      await Db.update('questions', values, where: 'id = ?', whereArgs: [qid]);
+      await Db.delete('question_options', where: 'question_id = ?', whereArgs: [qid]);
+    }
     if (type == 'mcq' || type == 'multi' || type == 'tf') {
       final correct = answer.toUpperCase().replaceAll(' ', '').split(',');
       for (var j = 0; j < extras.length; j++) {
@@ -318,7 +343,7 @@ class _QuestionBankPageState extends State<QuestionBankPage> {
             const SizedBox(width: 8),
             OutlinedButton.icon(onPressed: _import, icon: const Icon(Icons.upload_file_outlined, size: 17), label: const Text('Import Excel')),
             const SizedBox(width: 8),
-            OutlinedButton.icon(onPressed: _exportAll, icon: const Icon(Icons.download_outlined, size: 17), label: const Text('Export')),
+            OutlinedButton.icon(onPressed: _exportAll, icon: const Icon(Icons.download_outlined, size: 17), label: const Text('Export for MedQ')),
             const SizedBox(width: 8),
             FilledButton.icon(
               onPressed: () => _openEditor(null),
