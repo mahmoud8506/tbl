@@ -190,6 +190,8 @@ class _SessionStartPageState extends State<SessionStartPage> {
       questions: questions,
     );
     final where = await saveBytes('TBL-answer-sheets-${s.date}.pdf', bytes, mime: 'application/pdf');
+    await Db.exec('INSERT INTO session_reports(session_id, kind, name, created_at) VALUES(?,?,?,?)',
+        [s.id, 'sheets', 'TBL-answer-sheets-${s.date}.pdf', DateTime.now().toIso8601String()]);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('${people.length} answer sheets saved to $where')),

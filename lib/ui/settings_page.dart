@@ -16,6 +16,7 @@ class SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<SettingsPage> {
   String _where = '';
   Map<String, int> _counts = {};
+  List<Map<String, Object?>> _log = const [];
   bool _loading = true;
   String? _err;
 
@@ -42,10 +43,17 @@ class _SettingsPageState extends State<SettingsPage> {
         'Questions': await Db.count('SELECT COUNT(*) FROM questions'),
         'Answers': await Db.count('SELECT COUNT(*) FROM responses'),
       };
+      List<Map<String, Object?>> log;
+      try {
+        log = await Db.auditLog(limit: 60);
+      } catch (_) {
+        log = const [];
+      }
       if (!mounted) return;
       setState(() {
         _where = where;
         _counts = counts;
+        _log = log;
         _loading = false;
       });
     } catch (e) {
@@ -112,6 +120,68 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
             ],
           ),
+        ),
+        const SizedBox(height: 16),
+        AppCard(
+          title: 'Activity log',
+          subtitle: 'The last ${_log.length} changes, newest first',
+          trailing: TextButton(
+            onPressed: _log.isEmpty
+                ? null
+                : () async {
+                    final sure = await showDialog<bool>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        title: const Text('Clear the activity log?'),
+                        content: const Text('The log records who changed what and when. Clearing it removes the record only; no course, session or mark is touched.'),
+                        actions: [
+                          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Clear log')),
+                        ],
+                      ),
+                    );
+                    if (sure != true) return;
+                    await Db.exec('DELETE FROM audit_log');
+                    await _load();
+                  },
+            child: const Text('Clear'),
+          ),
+          child: _log.isEmpty
+              ? const EmptyState(icon: Icons.history, title: 'Nothing logged yet', text: 'Every create, edit and delete from now on is written here.')
+              : Column(
+                  children: [
+                    for (final row in _log)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 5),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SizedBox(
+                              width: 92,
+                              child: Text(
+                                '${row['at']}'.length >= 16 ? '${row['at']}'.substring(5, 16).replaceAll('T', ' ') : '${row['at']}',
+                                style: const TextStyle(fontSize: 11, color: T.faint),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Pill('${row['action']}', color: T.indigo, bg: T.indigoSoft, small: true),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text('${row['entity']}${(row['entity_id'] ?? '') == '' ? '' : ' #${row['entity_id']}'}',
+                                      style: const TextStyle(fontSize: 12.3, fontWeight: FontWeight.w600, color: T.inkSoft)),
+                                  if (('${row['detail'] ?? ''}').isNotEmpty)
+                                    Text('${row['detail']}', style: const TextStyle(fontSize: 11, color: T.muted), maxLines: 2, overflow: TextOverflow.ellipsis),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
         ),
         const SizedBox(height: 16),
         AppCard(

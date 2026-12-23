@@ -186,20 +186,58 @@ class Db {
     }
   }
 
+  /// Tables whose values are never written into the log: it records that an
+  /// answer or a peer rating changed, not what it was.
+  static const _quietTables = {'responses', 'team_responses', 'peer_ratings', 'preparation', 'attendance'};
+
+  /// One line in the activity log. Never throws: a failed log must not fail the
+  /// write it describes.
+  static Future<void> _audit(String action, String table, {Object? entityId, Map<String, Object?>? values, String? where}) async {
+    if (table == 'audit_log') return;
+    try {
+      final detail = values == null
+          ? (where ?? '')
+          : _quietTables.contains(table)
+              ? '${values.keys.join(', ')} changed'
+              : values.entries.where((e) => e.value != null).map((e) => '${e.key}=${e.value}').join(', ');
+      await exec(
+        'INSERT INTO audit_log(at, actor, action, entity, entity_id, detail) VALUES(?,?,?,?,?,?)',
+        [
+          DateTime.now().toIso8601String(),
+          'teacher',
+          action,
+          table,
+          entityId?.toString() ?? '',
+          detail.length > 300 ? '${detail.substring(0, 300)}...' : detail,
+        ],
+      );
+    } catch (_) {}
+  }
+
   static Future<int> insert(String table, Map<String, Object?> values) async {
     final b = await backend();
-    return b.insert(table, values);
+    final id = await b.insert(table, values);
+    await _audit('create', table, entityId: id, values: values);
+    return id;
   }
 
   static Future<int> update(String table, Map<String, Object?> values, {String? where, List<Object?>? whereArgs}) async {
     final b = await backend();
-    return b.update(table, values, where: where, whereArgs: whereArgs);
+    final n = await b.update(table, values, where: where, whereArgs: whereArgs);
+    await _audit('update', table, entityId: whereArgs?.join(','), values: values);
+    return n;
   }
 
   static Future<int> delete(String table, {String? where, List<Object?>? whereArgs}) async {
     final b = await backend();
-    return b.delete(table, where: where, whereArgs: whereArgs);
+    final n = await b.delete(table, where: where, whereArgs: whereArgs);
+    await _audit('delete', table, entityId: whereArgs?.join(','), values: null, where: where ?? '');
+    return n;
   }
+
+  /// The newest entries first, for the Settings screen.
+  static Future<List<Map<String, Object?>>> auditLog({int limit = 100}) async =>
+      q('SELECT * FROM audit_log ORDER BY id DESC LIMIT ?', [limit]);
 
   static Future<String> describe() async {
     final b = await backend();
@@ -406,6 +444,15 @@ class Db {
       kind TEXT NOT NULL,
       name TEXT NOT NULL,
       created_at TEXT NOT NULL
+    )''',
+    '''CREATE TABLE IF NOT EXISTS audit_log(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      at TEXT NOT NULL,
+      actor TEXT NOT NULL DEFAULT 'teacher',
+      action TEXT NOT NULL,
+      entity TEXT NOT NULL,
+      entity_id TEXT,
+      detail TEXT
     )''',
     '''CREATE TABLE IF NOT EXISTS app_meta(
       key TEXT PRIMARY KEY,
@@ -808,6 +855,17 @@ class Db {
     }
     return out;
   }
+
+  /// How one question has behaved every time it was used: which session, how
+  /// many answered it in the iRAT, and the share who got it right.
+  static Future<List<Map<String, Object?>>> questionHistory(int questionId) async => q(
+        'SELECT r.session_id AS session_id, s.title AS title, s.session_date AS date, '
+        'COUNT(*) AS answered, AVG(r.score) AS difficulty '
+        'FROM responses r JOIN sessions s ON s.id = r.session_id '
+        'WHERE r.question_id = ? AND r.phase = ? '
+        'GROUP BY r.session_id ORDER BY s.session_date DESC, r.session_id DESC',
+        [questionId, 'irat'],
+      );
 
   /// Who marked themselves prepared before the session.
   static Future<Set<int>> prepared(int sessionId) async {

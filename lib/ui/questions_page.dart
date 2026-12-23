@@ -54,6 +54,75 @@ class _QuestionBankPageState extends State<QuestionBankPage> {
     });
   }
 
+  /// How this question did in every session it was used in.
+  Future<void> _history(Question q) async {
+    final rows = await Db.questionHistory(q.id);
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        title: const Text('Performance over time'),
+        content: DialogBody(
+          maxWidth: 520,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(q.stem, style: const TextStyle(fontSize: 12.5, color: T.inkSoft, height: 1.4)),
+              const SizedBox(height: 12),
+              if (rows.isEmpty)
+                const Text('This question has not been used in a session yet, so there is nothing to compare.',
+                    style: TextStyle(fontSize: 12, color: T.muted))
+              else ...[
+                const Text('Share of the iRAT who got it right, session by session',
+                    style: TextStyle(fontSize: 11.5, color: T.muted)),
+                const SizedBox(height: 8),
+                for (final r in rows)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('${r['title']}', style: const TextStyle(fontSize: 12.3, fontWeight: FontWeight.w600, color: T.ink), overflow: TextOverflow.ellipsis),
+                              Text('${r['date']} · ${r['answered']} answered', style: const TextStyle(fontSize: 11, color: T.muted)),
+                            ],
+                          ),
+                        ),
+                        SizedBox(
+                          width: 110,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(4),
+                            child: LinearProgressIndicator(
+                              value: (((r['difficulty'] as num?) ?? 0).toDouble()).clamp(0.0, 1.0),
+                              minHeight: 8,
+                              backgroundColor: const Color(0xFFEDEEF4),
+                              valueColor: const AlwaysStoppedAnimation<Color>(T.indigo),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        SizedBox(
+                          width: 44,
+                          child: Text('${(((r['difficulty'] as num?) ?? 0) * 100).toStringAsFixed(0)}%',
+                              textAlign: TextAlign.right,
+                              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: T.ink)),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ],
+          ),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
+      ),
+    );
+  }
+
   Future<void> _openEditor(Question? question) async {
     final c = widget.course;
     if (c == null) return;
@@ -301,6 +370,7 @@ class _QuestionBankPageState extends State<QuestionBankPage> {
                   children: _questions.where((e) => e.parentId == q.id).toList(),
                   review: _review.contains(q.id),
                   onTap: () => _openEditor(q),
+                  onHistory: () => _history(q),
                 ),
               if (filtered.isEmpty) const EmptyState(icon: Icons.quiz_outlined, title: 'No questions here', text: 'Add a question or import the Excel template.'),
             ],
@@ -316,7 +386,8 @@ class _QuestionRow extends StatelessWidget {
   final List<Question> children;
   final bool review;
   final VoidCallback onTap;
-  const _QuestionRow({required this.question, required this.children, required this.onTap, this.review = false});
+  final VoidCallback? onHistory;
+  const _QuestionRow({required this.question, required this.children, required this.onTap, this.review = false, this.onHistory});
 
   @override
   Widget build(BuildContext context) {
@@ -351,6 +422,12 @@ class _QuestionRow extends StatelessWidget {
                 ],
               ),
             ),
+            if (onHistory != null)
+              IconButton(
+                tooltip: 'Performance over time',
+                onPressed: onHistory,
+                icon: const Icon(Icons.timeline, size: 17, color: T.faint),
+              ),
             const Icon(Icons.chevron_right, size: 18, color: T.faint),
           ],
         ),
