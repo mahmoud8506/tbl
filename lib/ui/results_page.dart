@@ -442,7 +442,7 @@ class _ResultsPageState extends State<ResultsPage> {
   /// A table with fixed columns, breaking to a new page when the page fills.
   void _pdfTable(PdfDoc doc,
       {required List<String> head, required List<double> xs, required List<List<String>> rows, double size = 8.5}) {
-    var y = 700.0;
+    var y = doc.cursorY;
     void header() {
       for (var i = 0; i < head.length; i++) {
         doc.textAt(xs[i], y, head[i], size: size, bold: true);
@@ -463,6 +463,8 @@ class _ResultsPageState extends State<ResultsPage> {
       }
       y -= 13;
     }
+    // Hand the flow cursor back below the last row.
+    doc.cursorY = y;
   }
 
   /// The session report as a slide deck: team ranking, the questions every

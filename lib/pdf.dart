@@ -16,6 +16,12 @@ class PdfDoc {
   static const double _bottom = 64;
   static const double _width = 483; // 595 - 56 - 56
 
+  /// Where the flowing text will write next, so a caller that draws at
+  /// absolute positions (a table) can start where the text stopped and hand
+  /// the cursor back afterwards.
+  double get cursorY => _y;
+  set cursorY(double v) => _y = v;
+
   PdfDoc({this.title = 'TBL'}) {
     _pages.add(_current);
   }
