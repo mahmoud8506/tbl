@@ -1,7 +1,11 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import '../analysis.dart';
 import '../db.dart';
+import '../pdf.dart';
 import '../models.dart';
 import '../save_file.dart';
 import '../pptx.dart';
@@ -31,6 +35,14 @@ class _ResultsPageState extends State<ResultsPage> {
   Map<int, double> _questionTrat = {};
   Map<int, ItemStat> _items = {};
   List<Map<String, Object?>> _reports = const [];
+  /// One row per session of the course: average iRAT, average tRAT and the gain.
+  List<Map<String, Object?>> _comparison = const [];
+  /// Students who missed an iRAT or whose average is low.
+  List<Map<String, Object?>> _warnings = const [];
+  /// How the final mark is weighted. The teacher sets these once.
+  double _wIrat = 40;
+  double _wTrat = 40;
+  double _wPeer = 20;
   bool _peerApproved = false;
   bool _loading = true;
   String? _err;
@@ -88,10 +100,62 @@ class _ResultsPageState extends State<ResultsPage> {
       final approvedRow = await Db.q('SELECT peer_approved FROM sessions WHERE id = ?', [session.id]);
       final peerApproved = approvedRow.isNotEmpty && ((approvedRow.first['peer_approved'] as String?) ?? '').isNotEmpty;
       final reports = await Db.q('SELECT kind, name, created_at FROM session_reports WHERE session_id = ? ORDER BY created_at DESC, id DESC', [session.id]);
+      final w = await Db.meta('mark_weights');
+      final parts = (w ?? '').split(',');
+      final wI = parts.length == 3 ? double.tryParse(parts[0]) : null;
+      final wT = parts.length == 3 ? double.tryParse(parts[1]) : null;
+      final wP = parts.length == 3 ? double.tryParse(parts[2]) : null;
+
+      // Every session of the course, so the teacher sees the trend rather than
+      // one session in isolation.
+      final comparison = <Map<String, Object?>>[];
+      for (final sess in sessions) {
+        final i = await Db.q(
+          'SELECT AVG(s) AS a FROM (SELECT student_id, SUM(score) AS s FROM responses WHERE session_id = ? AND phase = ? GROUP BY student_id)',
+          [sess.id, 'irat'],
+        );
+        final t = await Db.q(
+          'SELECT AVG(s) AS a FROM (SELECT team_id, SUM(score) AS s FROM team_responses WHERE session_id = ? AND phase = ? GROUP BY team_id)',
+          [sess.id, 'trat'],
+        );
+        comparison.add({
+          'id': sess.id,
+          'title': sess.title,
+          'date': sess.date,
+          'irat': (i.isEmpty ? null : (i.first['a'] as num?)?.toDouble()),
+          'trat': (t.isEmpty ? null : (t.first['a'] as num?)?.toDouble()),
+        });
+      }
+
+      // Early warning: a missed iRAT, or an average below half the questions.
+      final warnings = <Map<String, Object?>>[];
+      final questionCount = questions.isEmpty ? 1 : questions.length;
+      for (final st in students) {
+        final rows = await Db.q(
+          'SELECT session_id, SUM(score) AS s FROM responses WHERE phase = ? AND student_id = ? GROUP BY session_id',
+          ['irat', st.id],
+        );
+        final missed = sessions.length - rows.length;
+        final scores = rows.map((r) => ((r['s'] as num?) ?? 0).toDouble()).toList();
+        final pct = scores.isEmpty ? 0.0 : (scores.reduce((a, b) => a + b) / scores.length) / questionCount * 100;
+        if (missed > 0 || (scores.isNotEmpty && pct < 50)) {
+          warnings.add({
+            'name': st.name,
+            'number': st.number,
+            'missed': missed,
+            'pct': scores.isEmpty ? null : pct,
+          });
+        }
+      }
       if (!mounted) return;
       setState(() {
         _items = items;
         _reports = reports;
+        _comparison = comparison;
+        _warnings = warnings;
+        _wIrat = wI ?? 40;
+        _wTrat = wT ?? 40;
+        _wPeer = wP ?? 20;
         _peerApproved = peerApproved;
         _sessions = sessions;
         _session = session;
@@ -205,6 +269,200 @@ class _ResultsPageState extends State<ResultsPage> {
     await _load();
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Session report saved to $where')));
+  }
+
+  /// The final mark: iRAT, tRAT and peer average, each turned into a
+  /// percentage of its own maximum and then weighted the way the teacher set.
+  double _finalMark(Student st) {
+    final qCount = _questions.isEmpty ? 1 : _questions.length;
+    final irat = (_irat[st.id] ?? 0) / qCount * 100;
+    final trat = (_trat[_teamOf[st.id]] ?? 0) / qCount * 100;
+    final peer = (_peer[st.id] ?? 0) / 5 * 100;
+    final total = _wIrat + _wTrat + _wPeer;
+    if (total <= 0) return 0;
+    return (irat * _wIrat + trat * _wTrat + peer * _wPeer) / total;
+  }
+
+  String get _weightsLabel =>
+      'iRAT ${_wIrat.toStringAsFixed(0)}% · tRAT ${_wTrat.toStringAsFixed(0)}% · Peer ${_wPeer.toStringAsFixed(0)}%';
+
+  Future<void> _editWeights() async {
+    final a = TextEditingController(text: _wIrat.toStringAsFixed(0));
+    final b = TextEditingController(text: _wTrat.toStringAsFixed(0));
+    final c = TextEditingController(text: _wPeer.toStringAsFixed(0));
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Marks weights'),
+        content: DialogBody(
+          maxWidth: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('How much each part counts towards the final mark. They do not have to add up to 100; they are used as proportions.',
+                  style: TextStyle(fontSize: 12, color: T.muted)),
+              const SizedBox(height: 12),
+              Row(children: [
+                Expanded(child: TextField(controller: a, keyboardType: TextInputType.number, decoration: field('iRAT %'))),
+                const SizedBox(width: 10),
+                Expanded(child: TextField(controller: b, keyboardType: TextInputType.number, decoration: field('tRAT %'))),
+                const SizedBox(width: 10),
+                Expanded(child: TextField(controller: c, keyboardType: TextInputType.number, decoration: field('Peer %'))),
+              ]),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final wi = double.tryParse(a.text.trim()) ?? _wIrat;
+    final wt = double.tryParse(b.text.trim()) ?? _wTrat;
+    final wp = double.tryParse(c.text.trim()) ?? _wPeer;
+    if (wi + wt + wp <= 0) return;
+    await Db.setMeta('mark_weights', '${wi.toStringAsFixed(0)},${wt.toStringAsFixed(0)},${wp.toStringAsFixed(0)}');
+    await _load();
+  }
+
+  /// The marks as a CSV a university can open in Excel.
+  Future<void> _exportCsv() async {
+    final s = _session;
+    if (s == null) return;
+    final qCount = _questions.isEmpty ? 1 : _questions.length;
+    String two(double v) => v.toStringAsFixed(2);
+    final buf = StringBuffer('Student,Number,Team,iRAT %,tRAT %,Peer %,Final mark\n');
+    for (final st in _students) {
+      final team = _teams.where((t) => t.id == _teamOf[st.id]).map((t) => t.name).firstOrNull ?? '';
+      final irat = (_irat[st.id] ?? 0) / qCount * 100;
+      final trat = (_trat[_teamOf[st.id]] ?? 0) / qCount * 100;
+      final peer = (_peer[st.id] ?? 0) / 5 * 100;
+      String cell(String v) => v.contains(',') ? '"$v"' : v;
+      buf.writeln([cell(st.name), cell(st.number), cell(team), two(irat), two(trat), two(peer), two(_finalMark(st))].join(','));
+    }
+    final where = await saveBytes('TBL-marks-${s.date}.csv', Uint8List.fromList(utf8.encode(buf.toString())), mime: 'text/csv');
+    await Db.exec('INSERT INTO session_reports(session_id, kind, name, created_at) VALUES(?,?,?,?)',
+        [s.id, 'csv', 'TBL-marks-${s.date}.csv', DateTime.now().toIso8601String()]);
+    await _load();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Marks CSV saved to $where')));
+  }
+
+  /// The session report as one print-ready PDF: the team scores and the item
+  /// analysis in a single file a teacher can hand out or file.
+  Future<void> _exportPdf() async {
+    final s = _session;
+    if (s == null) return;
+    final doc = PdfDoc(title: 'TBL session report');
+    doc.heading('Session report');
+    doc.text('${widget.course?.code ?? ''} - ${widget.course?.name ?? ''}');
+    doc.text('${s.title}');
+    doc.muted('Session date ${s.date}  -  printed ${DateTime.now().toString().substring(0, 16)}');
+    doc.gap(6);
+    doc.rule();
+
+    final iratValues = _irat.values.toList();
+    final tratValues = _trat.values.toList();
+    final avgIrat = iratValues.isEmpty ? 0.0 : iratValues.reduce((a, b) => a + b) / iratValues.length;
+    final avgTrat = tratValues.isEmpty ? 0.0 : tratValues.reduce((a, b) => a + b) / tratValues.length;
+    doc.subheading('At a glance');
+    doc.text('Students ${_students.length}   -   Teams ${_teams.length}   -   Questions ${_questions.length}');
+    doc.text('Average iRAT ${avgIrat.toStringAsFixed(1)}   -   Average tRAT ${avgTrat.toStringAsFixed(1)}   -   '
+        'Gain ${(avgTrat - avgIrat).toStringAsFixed(1)}');
+    doc.gap(8);
+
+    doc.subheading('Team scores');
+    final teamRows = <List<String>>[];
+    for (final t in _teams) {
+      final members = _students.where((st) => _teamOf[st.id] == t.id).toList();
+      final values = members.map((st) => _irat[st.id]).whereType<double>().toList();
+      final teamIrat = values.isEmpty ? 0.0 : values.reduce((a, b) => a + b) / values.length;
+      final trat = _trat[t.id] ?? 0.0;
+      teamRows.add([
+        t.name,
+        '${members.length}',
+        teamIrat.toStringAsFixed(1),
+        trat.toStringAsFixed(1),
+        (trat - teamIrat).toStringAsFixed(1),
+      ]);
+    }
+    _pdfTable(doc,
+        head: const ['Team', 'Members', 'iRAT avg', 'tRAT', 'Gain'],
+        xs: const [56, 240, 320, 400, 470],
+        rows: teamRows);
+    doc.gap(10);
+
+    doc.subheading('Item analysis');
+    doc.muted('Difficulty is the share of the iRAT who got the question right. '
+        'Discrimination compares the top third of iRAT scores with the bottom third: '
+        'near zero means the question does not separate the strong from the weak.');
+    final itemRows = <List<String>>[];
+    for (var i = 0; i < _questions.length; i++) {
+      final q = _questions[i];
+      final stat = _items[q.id];
+      final stem = q.stem.replaceAll('\n', ' ');
+      itemRows.add([
+        'Q${i + 1}',
+        stem.length > 42 ? '${stem.substring(0, 42)}...' : stem,
+        stat == null ? '-' : '${(stat.difficulty * 100).toStringAsFixed(0)}%',
+        stat == null ? '-' : stat.discrimination.toStringAsFixed(2),
+        stat == null ? '-' : pickedLine(stat),
+        (q.reviewFlag || (stat?.review ?? false)) ? 'review' : '',
+      ]);
+    }
+    _pdfTable(doc,
+        head: const ['Q', 'Question', 'Diff.', 'Disc.', 'Picked (key marked *)', 'Flag'],
+        xs: const [56, 82, 330, 372, 412, 520],
+        rows: itemRows);
+    doc.gap(10);
+    doc.muted('Picked shows how many students chose each option in the iRAT; '
+        'the correct option is marked with *. A question marked review is either flagged by '
+        'the teacher or came out too easy, too hard, or unable to separate strong from weak students.');
+
+    final bytes = doc.build();
+    final where = await saveBytes('TBL-report-${s.date}.pdf', bytes, mime: 'application/pdf');
+    await Db.exec('INSERT INTO session_reports(session_id, kind, name, created_at) VALUES(?,?,?,?)',
+        [s.id, 'pdf', 'TBL-report-${s.date}.pdf', DateTime.now().toIso8601String()]);
+    await _load();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Report PDF saved to $where')));
+  }
+
+  Widget _pair(String label, String value, Color color) => Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Text(label.toUpperCase(), style: const TextStyle(fontSize: 9.5, letterSpacing: .4, fontWeight: FontWeight.w700, color: T.faint)),
+          Text(value, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: color)),
+        ],
+      );
+
+  /// A table with fixed columns, breaking to a new page when the page fills.
+  void _pdfTable(PdfDoc doc,
+      {required List<String> head, required List<double> xs, required List<List<String>> rows, double size = 8.5}) {
+    var y = 700.0;
+    void header() {
+      for (var i = 0; i < head.length; i++) {
+        doc.textAt(xs[i], y, head[i], size: size, bold: true);
+      }
+      doc.lineAt(56, y - 4, 539, y - 4);
+      y -= 15;
+    }
+
+    header();
+    for (final r in rows) {
+      if (y < 90) {
+        doc.newPage();
+        y = 770;
+        header();
+      }
+      for (var i = 0; i < r.length; i++) {
+        doc.textAt(xs[i], y, r[i], size: size);
+      }
+      y -= 13;
+    }
   }
 
   /// The session report as a slide deck: team ranking, the questions every
@@ -348,6 +606,10 @@ class _ResultsPageState extends State<ResultsPage> {
             OutlinedButton.icon(onPressed: _export, icon: const Icon(Icons.download_outlined, size: 17), label: const Text('Session Excel')),
             const SizedBox(width: 8),
             OutlinedButton.icon(onPressed: _exportDeck, icon: const Icon(Icons.slideshow_outlined, size: 17), label: const Text('Report PPTX')),
+            const SizedBox(width: 10),
+            OutlinedButton.icon(onPressed: _exportPdf, icon: const Icon(Icons.picture_as_pdf_outlined, size: 17), label: const Text('Report PDF')),
+            const SizedBox(width: 10),
+            OutlinedButton.icon(onPressed: _exportCsv, icon: const Icon(Icons.table_view_outlined, size: 17), label: const Text('Marks CSV')),
           ],
         ),
         if (_sessions.isNotEmpty)
@@ -367,6 +629,129 @@ class _ResultsPageState extends State<ResultsPage> {
             ),
           ),
         const SizedBox(height: 16),
+        // The number that goes to the university, and how it was built.
+        if (_students.isNotEmpty)
+          AppCard(
+            title: 'Final mark',
+            subtitle: _weightsLabel,
+            trailing: TextButton.icon(
+              onPressed: _editWeights,
+              icon: const Icon(Icons.tune, size: 16),
+              label: const Text('Weights'),
+            ),
+            child: Column(
+              children: [
+                for (final st in (_students.toList()..sort((a, b) => _finalMark(b).compareTo(_finalMark(a)))))
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Row(
+                      children: [
+                        Avatar(st.initials, size: 28, color: st.gender == 'F' ? const Color(0xFFDB2777) : T.indigo),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(st.name, style: const TextStyle(fontSize: 12.8, fontWeight: FontWeight.w600, color: T.ink), overflow: TextOverflow.ellipsis),
+                              Text(
+                                'iRAT ${((_irat[st.id] ?? 0) / (_questions.isEmpty ? 1 : _questions.length) * 100).toStringAsFixed(0)}% · '
+                                'tRAT ${((_trat[_teamOf[st.id]] ?? 0) / (_questions.isEmpty ? 1 : _questions.length) * 100).toStringAsFixed(0)}% · '
+                                'peer ${((_peer[st.id] ?? 0) / 5 * 100).toStringAsFixed(0)}%',
+                                style: const TextStyle(fontSize: 11, color: T.muted),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Text('${_finalMark(st).toStringAsFixed(1)}%',
+                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: T.indigo)),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        if (_students.isNotEmpty) const SizedBox(height: 16),
+        // How this course is going across its sessions, not just tonight.
+        if (_comparison.length > 1)
+          AppCard(
+            title: 'Session to session',
+            subtitle: 'Average iRAT and tRAT for every session of this course',
+            child: Column(
+              children: [
+                for (final row in _comparison)
+                  Builder(builder: (context) {
+                    final irat = row['irat'] as double?;
+                    final trat = row['trat'] as double?;
+                    final gain = (irat == null || trat == null) ? null : trat - irat;
+                    final here = row['id'] == _session?.id;
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: here ? T.indigoSoft : const Color(0xFFF9FAFD),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: here ? const Color(0xFFD6D9FA) : T.borderSoft),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('${row['title']}', style: const TextStyle(fontSize: 12.8, fontWeight: FontWeight.w600, color: T.ink), overflow: TextOverflow.ellipsis),
+                                Text('${row['date']}', style: const TextStyle(fontSize: 11, color: T.muted)),
+                              ],
+                            ),
+                          ),
+                          _pair('iRAT', irat == null ? '—' : irat.toStringAsFixed(1), T.teal),
+                          const SizedBox(width: 14),
+                          _pair('tRAT', trat == null ? '—' : trat.toStringAsFixed(1), T.amber),
+                          const SizedBox(width: 14),
+                          _pair('gain', gain == null ? '—' : (gain >= 0 ? '+' : '') + gain.toStringAsFixed(1), T.indigo),
+                        ],
+                      ),
+                    );
+                  }),
+              ],
+            ),
+          ),
+        if (_comparison.length > 1) const SizedBox(height: 16),
+        // Who needs a word before the next session.
+        if (_warnings.isNotEmpty)
+          AppCard(
+            title: 'Early warning',
+            subtitle: '${_warnings.length} student${_warnings.length == 1 ? '' : 's'} missed an iRAT or average under 50%',
+            child: Column(
+              children: [
+                for (final w in _warnings)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Row(
+                      children: [
+                        Avatar((w['name'] as String).split(' ').take(2).map((e) => e.isEmpty ? '' : e[0]).join(), size: 28),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(w['name'] as String, style: const TextStyle(fontSize: 12.8, fontWeight: FontWeight.w600, color: T.ink)),
+                              Text(w['number'] as String, style: const TextStyle(fontSize: 11, color: T.muted)),
+                            ],
+                          ),
+                        ),
+                        if ((w['missed'] as int) > 0)
+                          Pill('missed ${w['missed']} iRAT', color: T.amber, bg: T.amberSoft, small: true),
+                        if (w['pct'] != null) ...[
+                          const SizedBox(width: 6),
+                          Pill('${(w['pct'] as double).toStringAsFixed(0)}% average', color: T.red, bg: T.redSoft, small: true),
+                        ],
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        if (_warnings.isNotEmpty) const SizedBox(height: 16),
         LayoutBuilder(builder: (context, cons) {
           final cards = [
             StatCard(label: 'Students answered (iRAT)', value: '${_irat.length}', icon: Icons.person_outline),

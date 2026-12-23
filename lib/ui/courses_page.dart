@@ -33,6 +33,8 @@ class _CoursesPageState extends State<CoursesPage> {
   /// Courses opened in the list, and the modules of each, so a course can show
   /// its modules in place without switching the whole app away from the one
   /// being worked on.
+  /// How many modules each course has, for the row subtitle before it is opened.
+  Map<int, int> _moduleTotals = {};
   final Set<int> _expanded = {};
   final Map<int, List<Module>> _courseModules = {};
 
@@ -49,6 +51,7 @@ class _CoursesPageState extends State<CoursesPage> {
       // Two queries for the whole course instead of two per module.
       final materials = await Db.materialsFor(modules.map((m) => m.id));
       final counts = await Db.moduleStudentCounts();
+      final totals = await Db.q('SELECT course_id, COUNT(*) AS n FROM modules GROUP BY course_id');
       final sessions = await Db.sessionCountsByModule();
       final byModule = await Db.sessionsByModule();
       final marks = await Db.moduleMarks();
@@ -59,6 +62,7 @@ class _CoursesPageState extends State<CoursesPage> {
         _modules = modules;
         _materials = materials;
         _moduleCounts = counts;
+        _moduleTotals = {for (final r in totals) (r['course_id'] as int): ((r['n'] as num?) ?? 0).toInt()};
         _sessionCounts = sessions;
         _sessionsByModule = byModule;
         _moduleMarks = marks;
@@ -785,7 +789,7 @@ class _CoursesPageState extends State<CoursesPage> {
                           Text(
                             [
                               if (course.term.trim().isNotEmpty) course.term,
-                              '${(_courseModules[course.id] ?? const <Module>[]).length} modules',
+                              '${_moduleTotals[course.id] ?? (_courseModules[course.id] ?? const <Module>[]).length} modules',
                             ].join(' · '),
                             style: const TextStyle(fontSize: 11.5, color: T.muted),
                           ),
