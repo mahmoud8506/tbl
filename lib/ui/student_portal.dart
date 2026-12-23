@@ -6,6 +6,7 @@ import '../db.dart';
 import '../grading.dart';
 import '../models.dart';
 import '../theme.dart';
+import 'students_page.dart';
 import 'widgets.dart';
 
 /// Student side: join with a session code, answer the readiness test, rate the
@@ -482,6 +483,40 @@ class _StudentHomePageState extends State<StudentHomePage> {
                             child: Text(
                               'Preview of ${step?.title ?? 'the session'} as ${widget.student.name} sees it. Answers are not saved.',
                               style: const TextStyle(fontSize: 12, color: T.inkSoft),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                // The student's own code: the teacher scans it to check them in.
+                if (!widget.preview && _session != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 14),
+                    child: AppCard(
+                      padding: const EdgeInsets.all(14),
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10), border: Border.all(color: T.border)),
+                            child: QrView(data: 'TBL:${_session!.code}:${widget.student.number}', size: 96),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text('YOUR CHECK-IN CODE',
+                                    style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: T.faint, letterSpacing: .5)),
+                                const SizedBox(height: 4),
+                                Text(widget.student.name, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: T.ink)),
+                                Text('${widget.student.number} · session ${_session!.code}',
+                                    style: const TextStyle(fontSize: 11.5, color: T.muted)),
+                                const SizedBox(height: 6),
+                                const Text('Show this to your teacher if they scan instead of typing the code.',
+                                    style: TextStyle(fontSize: 11, color: T.muted)),
+                              ],
                             ),
                           ),
                         ],

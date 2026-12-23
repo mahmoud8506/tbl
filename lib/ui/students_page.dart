@@ -5,6 +5,7 @@ import 'package:qr/qr.dart';
 import '../db.dart';
 import '../models.dart';
 import '../theme.dart';
+import 'scan_page.dart';
 import 'widgets.dart';
 
 class StudentsPage extends StatefulWidget {
@@ -51,6 +52,37 @@ class _StudentsPageState extends State<StudentsPage> {
     } catch (e) {
       if (mounted) setState(() { _err = '$e'; _loading = false; });
     }
+  }
+
+  /// Reads a student's QR and checks them in. The code carries the attendance
+  /// code and the student number, so a stale code from another session is
+  /// refused rather than checking in the wrong person.
+  Future<void> _scanStudent() async {
+    final session = _session;
+    if (session == null) return;
+    final raw = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => const ScanCheckInPage()));
+    if (raw == null || !mounted) return;
+    final parts = raw.split(':');
+    if (parts.length < 3) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('That code is not a TBL student code.')));
+      return;
+    }
+    final code = parts[1].trim().toUpperCase();
+    final number = parts.sublist(2).join(':').trim();
+    if (code != session.code.toUpperCase()) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('That code belongs to session $code, not ${session.code}.')));
+      return;
+    }
+    final student = await Db.studentByNumber(number);
+    if (student == null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No student with the number $number.')));
+      return;
+    }
+    await Db.checkIn(session.id, student.id, method: 'qr');
+    await _load();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${student.name} checked in')));
   }
 
   /// Delete a student, saying first what goes with them. Answers, check-ins,
@@ -379,7 +411,13 @@ class _StudentsPageState extends State<StudentsPage> {
                                 ),
                               ],
                             ),
-                            const Text('Students scan this or type the code on the join screen.', style: TextStyle(fontSize: 11.5, color: T.muted)),
+                            const Text('Students type this code on the join screen, or you scan their own code.', style: TextStyle(fontSize: 11.5, color: T.muted)),
+                            const SizedBox(height: 8),
+                            OutlinedButton.icon(
+                              onPressed: _scanStudent,
+                              icon: const Icon(Icons.qr_code_scanner, size: 17),
+                              label: const Text('Scan a student code'),
+                            ),
                             const SizedBox(height: 10),
                             Pill('${_attended.length} of ${_students.length} checked in', color: T.green, bg: T.greenSoft, icon: Icons.how_to_reg_outlined),
                           ],
