@@ -287,6 +287,22 @@ InputDecoration field(String label, {String? hint, Widget? suffix}) => InputDeco
 
 /// One loading look for every screen, so a slow query never shows a bare
 /// spinner in an empty pane.
+/// A dialog body that fits the phone first: it never grows wider than the
+/// screen allows, so a dialog designed for the desktop still works with a
+/// finger on a narrow phone.
+class DialogBody extends StatelessWidget {
+  final double maxWidth;
+  final Widget child;
+  const DialogBody({super.key, required this.child, this.maxWidth = 460});
+
+  @override
+  Widget build(BuildContext context) {
+    final screen = MediaQuery.of(context).size.width;
+    final available = screen - 80 < 240 ? 240.0 : screen - 80;
+    return SizedBox(width: available < maxWidth ? available : maxWidth, child: child);
+  }
+}
+
 class LoadingPane extends StatelessWidget {
   final String label;
   const LoadingPane({super.key, this.label = 'Loading…'});

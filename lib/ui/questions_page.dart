@@ -329,7 +329,11 @@ class _QuestionRow extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Pill.type(question.type),
-            if (review) ...[
+            if (question.reviewFlag) ...[
+              const SizedBox(width: 6),
+              const Pill('flagged', color: T.amber, bg: T.amberSoft, small: true),
+            ],
+            if (review && !question.reviewFlag) ...[
               const SizedBox(width: 6),
               const Pill('review', color: T.amber, bg: T.amberSoft, small: true),
             ],

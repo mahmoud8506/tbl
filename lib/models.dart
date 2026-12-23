@@ -146,8 +146,12 @@ class Question {
   final String image;
   final String answer;
   final double tolerance;
+
+  /// The teacher marked this question to look at again. Separate from the
+  /// automatic item-analysis warning, which is computed from the answers.
+  final bool reviewFlag;
   Question(this.id, this.moduleId, this.parentId, this.type, this.stem, this.explanation, this.difficulty, this.points,
-      {this.image = '', this.answer = '', this.tolerance = 0});
+      {this.image = '', this.answer = '', this.tolerance = 0, this.reviewFlag = false});
   factory Question.from(Map<String, Object?> m) => Question(
         m['id'] as int,
         m['module_id'] as int?,
@@ -160,6 +164,7 @@ class Question {
         image: (m['image'] ?? '') as String,
         answer: (m['answer'] ?? '') as String,
         tolerance: ((m['tolerance'] as num?) ?? 0).toDouble(),
+        reviewFlag: ((m['review_flag'] as num?) ?? 0) != 0,
       );
 }
 

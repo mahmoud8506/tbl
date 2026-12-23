@@ -53,6 +53,68 @@ class _StudentsPageState extends State<StudentsPage> {
     }
   }
 
+  /// Delete a student, saying first what goes with them. Answers, check-ins,
+  /// team membership and peer ratings are deleted with the student; the course
+  /// and the teams stay.
+  Future<void> _deleteStudent(Student s) async {
+    final rows = await Db.q(
+      'SELECT (SELECT COUNT(*) FROM enrollments WHERE student_id = ?) AS courses, '
+      '(SELECT COUNT(*) FROM team_members WHERE student_id = ?) AS teams, '
+      '(SELECT COUNT(*) FROM responses WHERE student_id = ?) AS answers, '
+      '(SELECT COUNT(*) FROM attendance WHERE student_id = ?) AS checkins, '
+      '(SELECT COUNT(*) FROM peer_ratings WHERE rater_id = ? OR ratee_id = ?) AS peers',
+      [s.id, s.id, s.id, s.id, s.id, s.id],
+    );
+    final r = rows.isEmpty ? const <String, Object?>{} : rows.first;
+    int n(String k) => (r[k] as num?)?.toInt() ?? 0;
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        title: Text('Delete ${s.name}?'),
+        content: DialogBody(
+          maxWidth: 430,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('This deletes the student and their record, and it cannot be undone:', style: TextStyle(fontSize: 12.5, color: T.inkSoft)),
+              const SizedBox(height: 8),
+              _countRow('Courses they are on', '${n('courses')}'),
+              _countRow('Teams they are in', '${n('teams')}'),
+              _countRow('Answers given', '${n('answers')}'),
+              _countRow('Check-ins', '${n('checkins')}'),
+              _countRow('Peer ratings given or received', '${n('peers')}'),
+              const SizedBox(height: 8),
+              const Text('The course, the teams and the session stay; the teams just lose this member.', style: TextStyle(fontSize: 11.5, color: T.muted)),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFB4232B)),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete student'),
+          ),
+        ],
+      ),
+    );
+    if (sure != true) return;
+    await Db.delete('students', where: 'id = ?', whereArgs: [s.id]);
+    await _load();
+  }
+
+  Widget _countRow(String label, String value) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(
+          children: [
+            Expanded(child: Text(label, style: const TextStyle(fontSize: 12, color: T.muted))),
+            Text(value, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: T.ink)),
+          ],
+        ),
+      );
+
   Future<void> _editStudent([Student? s]) async {
     final name = TextEditingController(text: s?.name ?? '');
     final number = TextEditingController(text: s?.number ?? '');
@@ -63,8 +125,8 @@ class _StudentsPageState extends State<StudentsPage> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => AlertDialog(
           title: Text(s == null ? 'Add student' : 'Edit student'),
-          content: SizedBox(
-            width: 400,
+          content: DialogBody(
+            maxWidth: 400,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -128,8 +190,8 @@ class _StudentsPageState extends State<StudentsPage> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Paste the class list'),
-        content: SizedBox(
-          width: 440,
+        content: DialogBody(
+          maxWidth: 440,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -252,7 +314,11 @@ class _StudentsPageState extends State<StudentsPage> {
                           SizedBox(width: 64, child: Text(s.gender == 'F' ? 'Female' : 'Male', style: const TextStyle(fontSize: 12, color: T.muted))),
                           SizedBox(
                             width: 40,
-                            child: IconButton(padding: EdgeInsets.zero, constraints: const BoxConstraints(), onPressed: () => _editStudent(s), icon: const Icon(Icons.edit_outlined, size: 16, color: T.faint)),
+                            child: IconButton(padding: EdgeInsets.zero, constraints: const BoxConstraints(), tooltip: 'Edit student', onPressed: () => _editStudent(s), icon: const Icon(Icons.edit_outlined, size: 16, color: T.faint)),
+                          ),
+                          SizedBox(
+                            width: 40,
+                            child: IconButton(padding: EdgeInsets.zero, constraints: const BoxConstraints(), tooltip: 'Delete student', onPressed: () => _deleteStudent(s), icon: const Icon(Icons.delete_outline, size: 16, color: T.faint)),
                           ),
                         ],
                       ),

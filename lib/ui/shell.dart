@@ -57,7 +57,11 @@ class _AppShellState extends State<AppShell> {
       if (!mounted) return;
       setState(() {
         _courses = courses;
-        _course = courses.isEmpty ? null : (_course ?? courses.first);
+        // A course can be deleted while it is the one being shown, so keep the
+        // current one only if it still exists.
+        _course = courses.isEmpty
+            ? null
+            : (_course != null && courses.any((x) => x.id == _course!.id) ? _course : courses.first);
         _ready = true;
         _error = null;
       });
@@ -76,7 +80,15 @@ class _AppShellState extends State<AppShell> {
       case 0:
         return DashboardPage(course: c, onNavigate: (i) => setState(() => _index = i));
       case 1:
-        return CoursesPage(course: c, onCoursesChanged: _load);
+        return CoursesPage(
+          course: c,
+          onCoursesChanged: _load,
+          onSelectCourse: (id) {
+            final match = _courses.where((x) => x.id == id);
+            if (match.isEmpty) return;
+            setState(() => _course = match.first);
+          },
+        );
       case 2:
         return StudentsPage(course: c);
       case 3:

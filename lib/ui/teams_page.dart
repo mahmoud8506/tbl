@@ -81,8 +81,8 @@ class _TeamsPageState extends State<TeamsPage> {
           final teams = (pool.length / size).ceil();
           return AlertDialog(
             title: const Text('Form teams'),
-            content: SizedBox(
-              width: 460,
+            content: DialogBody(
+              maxWidth: 460,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -172,6 +172,76 @@ class _TeamsPageState extends State<TeamsPage> {
     await _exportPdf(automatic: true);
   }
 
+  /// A team made by hand, for the cases the random draw cannot cover.
+  Future<void> _newTeam() async {
+    final s = _session;
+    if (s == null) return;
+    final name = TextEditingController(text: 'Team ${String.fromCharCode(65 + _teams.length)}');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: const Text('New team'),
+          content: DialogBody(
+            maxWidth: 380,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(controller: name, autofocus: true, onChanged: (_) => setLocal(() {}), decoration: field('Team name')),
+                const SizedBox(height: 10),
+                const Text('Students are added to the team from its card afterwards.', style: TextStyle(fontSize: 11.5, color: T.muted)),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: name.text.trim().isEmpty ? null : () => Navigator.pop(ctx, true),
+              child: const Text('Create team'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    const colors = ['#4F46E5', '#0D9488', '#DB2777', '#F59E0B', '#2563EB', '#7C3AED'];
+    await Db.insert('teams', {
+      'session_id': s.id,
+      'name': name.text.trim(),
+      'color': colors[_teams.length % colors.length],
+      'created_at': DateTime.now().toIso8601String(),
+    });
+    await _load();
+  }
+
+  /// Delete a team, saying what goes with it. The students stay in the course.
+  Future<void> _deleteTeam(Team t) async {
+    final members = (_members[t.id] ?? const <Student>[]).length;
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Delete ${t.name}?'),
+        content: Text(
+          members == 0
+              ? 'This team has no members. Deleting it cannot be undone.'
+              : 'Its $members member(s) stay in the course and in the session, they just leave this team. Any team answers recorded for it are deleted. This cannot be undone.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFB4232B)),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete team'),
+          ),
+        ],
+      ),
+    );
+    if (sure != true) return;
+    await Db.delete('teams', where: 'id = ?', whereArgs: [t.id]);
+    await _load();
+  }
+
   /// Every team with its members, as a PDF.
   Future<void> _exportPdf({bool automatic = false}) async {
     final s = _session;
@@ -212,8 +282,8 @@ class _TeamsPageState extends State<TeamsPage> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Team name'),
-        content: SizedBox(
-          width: 360,
+        content: DialogBody(
+          maxWidth: 360,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -293,6 +363,8 @@ class _TeamsPageState extends State<TeamsPage> {
             const SizedBox(width: 10),
             OutlinedButton.icon(onPressed: () => _exportPdf(), icon: const Icon(Icons.picture_as_pdf_outlined, size: 17), label: const Text('Export PDF')),
             const SizedBox(width: 8),
+            OutlinedButton.icon(onPressed: _session == null ? null : _newTeam, icon: const Icon(Icons.group_add_outlined, size: 17), label: const Text('New team')),
+            const SizedBox(width: 10),
             FilledButton.icon(onPressed: _formTeams, icon: const Icon(Icons.shuffle, size: 17), label: const Text('Form teams')),
           ],
         ),
@@ -339,6 +411,12 @@ class _TeamsPageState extends State<TeamsPage> {
                         visualDensity: VisualDensity.compact,
                         onPressed: () => _renameTeam(t),
                         icon: const Icon(Icons.edit_outlined, size: 16, color: T.faint),
+                      ),
+                      IconButton(
+                        tooltip: 'Delete team',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => _deleteTeam(t),
+                        icon: const Icon(Icons.delete_outline, size: 16, color: T.faint),
                       ),
                     ],
                   ),

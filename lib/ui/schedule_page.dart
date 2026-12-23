@@ -51,8 +51,8 @@ class _SchedulePageState extends State<SchedulePage> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => AlertDialog(
           title: Text(item == null ? 'New lecture' : 'Edit lecture'),
-          content: SizedBox(
-            width: 460,
+          content: DialogBody(
+            maxWidth: 460,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [

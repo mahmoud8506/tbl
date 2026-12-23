@@ -377,7 +377,9 @@ class _MonitorPageState extends State<MonitorPage> with SingleTickerProviderStat
                       Builder(builder: (context) {
                         final q = _questions[i];
                         final stat = _items[q.id];
-                        return Padding(
+                        return InkWell(
+                          onTap: () => _questionReview(q),
+                          child: Padding(
                           padding: const EdgeInsets.symmetric(vertical: 6),
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -396,8 +398,18 @@ class _MonitorPageState extends State<MonitorPage> with SingleTickerProviderStat
                               const SizedBox(width: 8),
                               SizedBox(width: 52, child: Text(stat == null ? '—' : '${(stat.difficulty * 100).toStringAsFixed(0)}%', textAlign: TextAlign.right, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: T.indigo))),
                               SizedBox(width: 52, child: Text(stat == null ? '—' : stat.discrimination.toStringAsFixed(2), textAlign: TextAlign.right, style: const TextStyle(fontSize: 12, color: T.muted))),
-                              SizedBox(width: 56, child: stat?.review == true ? const Align(alignment: Alignment.centerRight, child: Pill('review', color: T.amber, bg: T.amberSoft, small: true)) : const SizedBox()),
+                              SizedBox(
+                                width: 64,
+                                child: Align(
+                                  alignment: Alignment.centerRight,
+                                  child: q.reviewFlag
+                                      ? const Pill('flagged', color: T.amber, bg: T.amberSoft, small: true)
+                                      : (stat?.review == true ? const Pill('review', color: T.amber, bg: T.amberSoft, small: true) : const SizedBox()),
+                                ),
+                              ),
+                              const Icon(Icons.chevron_right, size: 16, color: T.faint),
                             ],
+                          ),
                           ),
                         );
                       }),
@@ -407,6 +419,131 @@ class _MonitorPageState extends State<MonitorPage> with SingleTickerProviderStat
       ],
     );
   }
+
+  /// One question as the teacher reviews it: the options with how many picked
+  /// each, the key, the item-analysis numbers, and a flag that is remembered.
+  Future<void> _questionReview(Question q) async {
+    final opts = await Db.options(q.id);
+    final stat = _items[q.id];
+    var flagged = q.reviewFlag;
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) {
+          final answered = stat?.answered ?? 0;
+          final key = (stat?.key ?? q.answer).toUpperCase();
+          final keySet = key.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toSet();
+          return AlertDialog(
+            scrollable: true,
+            title: Row(
+              children: [
+                Expanded(child: Text('Question ${_questions.indexWhere((x) => x.id == q.id) + 1} of ${_questions.length}')),
+                if (flagged) const Pill('flagged', color: T.amber, bg: T.amberSoft, small: true),
+              ],
+            ),
+            content: DialogBody(
+              maxWidth: 560,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(q.stem, style: const TextStyle(fontSize: 13.5, color: T.ink, height: 1.4)),
+                  const SizedBox(height: 12),
+                  for (final o in opts)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: keySet.contains(o.label.toUpperCase()) ? T.greenSoft : const Color(0xFFF9FAFD),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: keySet.contains(o.label.toUpperCase()) ? const Color(0xFFBFE3D0) : T.borderSoft),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 26,
+                            height: 26,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: T.border),
+                            ),
+                            child: Text(o.label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: T.inkSoft)),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(child: Text(o.text, style: const TextStyle(fontSize: 12.5, color: T.inkSoft))),
+                          if (keySet.contains(o.label.toUpperCase()))
+                            const Padding(
+                              padding: EdgeInsets.only(right: 8),
+                              child: Text('correct', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: T.green)),
+                            ),
+                          Text(
+                            '${stat?.picked[o.label] ?? 0}',
+                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: T.ink),
+                          ),
+                          SizedBox(
+                            width: 46,
+                            child: Text(
+                              answered == 0 ? '' : '${(((stat?.picked[o.label] ?? 0) / answered) * 100).toStringAsFixed(0)}%',
+                              textAlign: TextAlign.right,
+                              style: const TextStyle(fontSize: 11.5, color: T.muted),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (opts.isEmpty)
+                    Text('This question is answered in writing: "${q.answer}".', style: const TextStyle(fontSize: 12.5, color: T.muted)),
+                  const SizedBox(height: 6),
+                  const Divider(height: 20),
+                  Row(
+                    children: [
+                      Expanded(child: _num('Answered', '$answered')),
+                      Expanded(child: _num('Difficulty', stat == null ? '—' : '${(stat.difficulty * 100).toStringAsFixed(0)}%')),
+                      Expanded(child: _num('Discrimination', stat == null ? '—' : stat.discrimination.toStringAsFixed(2))),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    stat == null
+                        ? 'No iRAT answers for this question yet, so there is nothing to analyse.'
+                        : stat.review
+                            ? 'This question is worth a look: ${stat.difficulty < 0.3 ? 'too few got it right' : stat.difficulty > 0.95 ? 'almost everyone got it right' : 'it does not separate the strong from the weak'}.'
+                            : 'This question behaved well in the iRAT.',
+                    style: const TextStyle(fontSize: 11.5, color: T.muted),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton.icon(
+                onPressed: () async {
+                  final next = flagged ? 0 : 1;
+                  await Db.update('questions', {'review_flag': next}, where: 'id = ?', whereArgs: [q.id]);
+                  setLocal(() => flagged = next == 1);
+                  await _load();
+                },
+                icon: Icon(flagged ? Icons.flag : Icons.outlined_flag, size: 16),
+                label: Text(flagged ? 'Remove flag' : 'Flag for review'),
+              ),
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _num(String label, String value) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label.toUpperCase(), style: const TextStyle(fontSize: 10, letterSpacing: .4, fontWeight: FontWeight.w700, color: T.faint)),
+          const SizedBox(height: 2),
+          Text(value, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: T.ink)),
+        ],
+      );
 
   /// The grid their monitor is built around: every team against every question.
   Widget _grid(String title, String subtitle, Map<int, Map<int, int>> data, {bool showTotal = true}) {
@@ -432,9 +569,12 @@ class _MonitorPageState extends State<MonitorPage> with SingleTickerProviderStat
               children: [
                 const Padding(padding: EdgeInsets.all(6), child: Text('TEAM', style: TextStyle(fontSize: 10, letterSpacing: .4, fontWeight: FontWeight.w700, color: T.faint))),
                 for (var i = 0; i < _questions.length; i++)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: Text('Q${i + 1}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: T.faint)),
+                  InkWell(
+                    onTap: () => _questionReview(_questions[i]),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Text('Q${i + 1}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: T.indigo)),
+                    ),
                   ),
                 if (showTotal)
                   const Padding(padding: EdgeInsets.symmetric(vertical: 6), child: Text('Σ', textAlign: TextAlign.center, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: T.faint))),

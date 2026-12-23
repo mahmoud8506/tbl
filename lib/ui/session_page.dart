@@ -66,8 +66,8 @@ class _SessionsPageState extends State<SessionsPage> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSt) => AlertDialog(
           title: const Text('New session'),
-          content: SizedBox(
-            width: 420,
+          content: DialogBody(
+            maxWidth: 420,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -115,8 +115,8 @@ class _SessionsPageState extends State<SessionsPage> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Create this session?'),
-        content: SizedBox(
-          width: 420,
+        content: DialogBody(
+          maxWidth: 420,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -147,6 +147,140 @@ class _SessionsPageState extends State<SessionsPage> {
       title: finalTitle,
       code: finalCode,
     );
+    await _load();
+  }
+
+  /// Edit what a session carries: its title, the module it belongs to, the
+  /// attendance code and the date. Steps and answers are untouched.
+  Future<void> _editSession(TblSession s) async {
+    final title = TextEditingController(text: s.title);
+    final code = TextEditingController(text: s.code);
+    final date = TextEditingController(text: s.date);
+    var moduleId = s.moduleId;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSt) => AlertDialog(
+          scrollable: true,
+          title: const Text('Edit session'),
+          content: DialogBody(
+            maxWidth: 440,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  controller: title,
+                  autofocus: true,
+                  onChanged: (_) => setSt(() {}),
+                  decoration: field('Session title'),
+                ),
+                const SizedBox(height: 12),
+                InputDecorator(
+                  decoration: field('Module'),
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<int?>(
+                      value: moduleId,
+                      isDense: true,
+                      isExpanded: true,
+                      items: [
+                        for (final m in _modules) DropdownMenuItem<int?>(value: m.id, child: Text(m.title, overflow: TextOverflow.ellipsis)),
+                        const DropdownMenuItem<int?>(value: null, child: Text('No module')),
+                      ],
+                      onChanged: (v) => setSt(() => moduleId = v),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(children: [
+                  Expanded(child: TextField(controller: date, decoration: field('Date', hint: 'YYYY-MM-DD'))),
+                  const SizedBox(width: 12),
+                  Expanded(child: TextField(controller: code, decoration: field('Attendance code'))),
+                ]),
+                const SizedBox(height: 10),
+                const Text(
+                  'The steps, the answers already given and the check-ins stay as they are. Changing the code only affects students who have not joined yet.',
+                  style: TextStyle(fontSize: 11.5, color: T.muted),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: title.text.trim().isEmpty ? null : () => Navigator.pop(ctx, true),
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    await Db.update(
+      'sessions',
+      {
+        'title': title.text.trim(),
+        'module_id': moduleId,
+        'session_date': date.text.trim().isEmpty ? s.date : date.text.trim(),
+        'attendance_code': code.text.trim().isEmpty ? s.code : code.text.trim().toUpperCase(),
+      },
+      where: 'id = ?',
+      whereArgs: [s.id],
+    );
+    await _load();
+  }
+
+  /// Delete a session and say exactly what goes with it first.
+  Future<void> _deleteSession(TblSession s) async {
+    final rows = await Db.q(
+      'SELECT (SELECT COUNT(*) FROM responses WHERE session_id = ?) AS answers, '
+      '(SELECT COUNT(*) FROM team_responses WHERE session_id = ?) AS team_answers, '
+      '(SELECT COUNT(*) FROM attendance WHERE session_id = ?) AS checkins, '
+      '(SELECT COUNT(*) FROM peer_ratings WHERE session_id = ?) AS peers, '
+      '(SELECT COUNT(*) FROM session_steps WHERE session_id = ?) AS steps',
+      [s.id, s.id, s.id, s.id, s.id],
+    );
+    final r = rows.isEmpty ? const <String, Object?>{}
+        : rows.first;
+    int n(String k) => (r[k] as num?)?.toInt() ?? 0;
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        title: Text('Delete "${s.title}"?'),
+        content: DialogBody(
+          maxWidth: 440,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('This deletes the session and everything recorded in it, and it cannot be undone:', style: TextStyle(fontSize: 12.5, color: T.inkSoft)),
+              const SizedBox(height: 8),
+              _summaryRow('Steps', '${n('steps')}'),
+              _summaryRow('Student answers', '${n('answers')}'),
+              _summaryRow('Team answers', '${n('team_answers')}'),
+              _summaryRow('Check-ins', '${n('checkins')}'),
+              _summaryRow('Peer ratings', '${n('peers')}'),
+              const SizedBox(height: 8),
+              const Text(
+                'The course, its modules, its students and the questions in the bank stay. Material attached to this session goes with it.',
+                style: TextStyle(fontSize: 11.5, color: T.muted),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFB4232B)),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete session'),
+          ),
+        ],
+      ),
+    );
+    if (sure != true) return;
+    await Db.delete('sessions', where: 'id = ?', whereArgs: [s.id]);
     await _load();
   }
 
@@ -205,9 +339,26 @@ class _SessionsPageState extends State<SessionsPage> {
                       onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => SessionStartPage(sessionId: s.id))).then((_) => _load()),
                       child: const Text('Open'),
                     );
+                    final tools = Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: 'Edit session',
+                          onPressed: () => _editSession(s),
+                          icon: const Icon(Icons.edit_outlined, size: 17, color: T.faint),
+                        ),
+                        IconButton(
+                          tooltip: 'Delete session',
+                          onPressed: () => _deleteSession(s),
+                          icon: const Icon(Icons.delete_outline, size: 17, color: T.faint),
+                        ),
+                        const SizedBox(width: 4),
+                        open,
+                      ],
+                    );
                     if (!narrow) {
                       return Row(
-                        children: [head, Pill.sessionState(s.status), const SizedBox(width: 10), open],
+                        children: [head, Pill.sessionState(s.status), const SizedBox(width: 10), tools],
                       );
                     }
                     return Column(
@@ -215,7 +366,7 @@ class _SessionsPageState extends State<SessionsPage> {
                       children: [
                         head,
                         const SizedBox(height: 10),
-                        Row(children: [Pill.sessionState(s.status), const Spacer(), open]),
+                        Row(children: [Pill.sessionState(s.status), const Spacer(), tools]),
                       ],
                     );
                   }),
@@ -396,8 +547,8 @@ class _SessionRunPageState extends State<SessionRunPage> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSt) => AlertDialog(
           title: const Text('Preview as student'),
-          content: SizedBox(
-            width: 380,
+          content: DialogBody(
+            maxWidth: 380,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -480,8 +631,8 @@ class _SessionRunPageState extends State<SessionRunPage> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('Time for ${step.title}'),
-        content: SizedBox(
-          width: 320,
+        content: DialogBody(
+          maxWidth: 320,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [

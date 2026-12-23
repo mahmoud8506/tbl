@@ -116,6 +116,10 @@ class Db {
       if (!sessionCols.any((c) => c['name'] == 'peer_approved')) {
         await b.execute('ALTER TABLE sessions ADD COLUMN peer_approved TEXT');
       }
+      final questionCols = await b.rawQuery('PRAGMA table_info(questions)');
+      if (!questionCols.any((c) => c['name'] == 'review_flag')) {
+        await b.execute('ALTER TABLE questions ADD COLUMN review_flag INTEGER NOT NULL DEFAULT 0');
+      }
       final stepCols = await b.rawQuery('PRAGMA table_info(session_steps)');
       if (!stepCols.any((c) => c['name'] == 'gate_password')) {
         await b.execute('ALTER TABLE session_steps ADD COLUMN gate_password TEXT');
@@ -308,6 +312,7 @@ class Db {
       explanation TEXT,
       difficulty TEXT NOT NULL DEFAULT 'medium',
       points REAL NOT NULL DEFAULT 1,
+      review_flag INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL
     )''',
     '''CREATE TABLE IF NOT EXISTS question_options(

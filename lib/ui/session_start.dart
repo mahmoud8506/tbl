@@ -76,19 +76,23 @@ class _SessionStartPageState extends State<SessionStartPage> {
     }
   }
 
-  Future<void> _addMaterial() async {
-    final title = TextEditingController();
-    final body = TextEditingController();
-    final link = TextEditingController();
-    var kind = 'note';
+  Future<void> _addMaterial() => _materialForm();
+
+  Future<void> _editMaterial(TblMaterial mat) => _materialForm(existing: mat);
+
+  Future<void> _materialForm({TblMaterial? existing}) async {
+    final title = TextEditingController(text: existing?.title ?? '');
+    final body = TextEditingController(text: existing?.body ?? '');
+    final link = TextEditingController(text: existing?.link ?? '');
+    var kind = existing?.kind ?? 'note';
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => AlertDialog(
           scrollable: true,
-          title: const Text('Material for this session'),
-          content: SizedBox(
-            width: 460,
+          title: Text(existing == null ? 'Material for this session' : 'Edit material'),
+          content: DialogBody(
+            maxWidth: 460,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -118,14 +122,23 @@ class _SessionStartPageState extends State<SessionStartPage> {
       ),
     );
     if (ok != true || title.text.trim().isEmpty) return;
-    await Db.insert('session_materials', {
-      'session_id': widget.sessionId,
-      'title': title.text.trim(),
-      'kind': kind,
-      'body': body.text.trim(),
-      'link': link.text.trim(),
-      'created_at': DateTime.now().toIso8601String(),
-    });
+    if (existing == null) {
+      await Db.insert('session_materials', {
+        'session_id': widget.sessionId,
+        'title': title.text.trim(),
+        'kind': kind,
+        'body': body.text.trim(),
+        'link': link.text.trim(),
+        'created_at': DateTime.now().toIso8601String(),
+      });
+    } else {
+      await Db.update('session_materials', {
+        'title': title.text.trim(),
+        'kind': kind,
+        'body': body.text.trim(),
+        'link': link.text.trim(),
+      }, where: 'id = ?', whereArgs: [existing.id]);
+    }
     await _load();
   }
 
@@ -254,8 +267,8 @@ class _SessionStartPageState extends State<SessionStartPage> {
         builder: (ctx, setSt) => AlertDialog(
           scrollable: true,
           title: const Text('Students in this session'),
-          content: SizedBox(
-            width: 460,
+          content: DialogBody(
+            maxWidth: 460,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -545,6 +558,11 @@ class _SessionStartPageState extends State<SessionStartPage> {
                                               style: const TextStyle(fontSize: 11.5, color: T.muted)),
                                         ],
                                       ),
+                                    ),
+                                    IconButton(
+                                      tooltip: 'Edit material',
+                                      onPressed: () => _editMaterial(mat),
+                                      icon: const Icon(Icons.edit_outlined, size: 17, color: T.faint),
                                     ),
                                     IconButton(
                                       tooltip: 'Delete',
